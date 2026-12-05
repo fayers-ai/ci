@@ -53,7 +53,7 @@ test('upgrade-smoke.yml reads repos.json and .node-version at its own commit', (
   assert.match(smoke, /raw\.githubusercontent\.com\/\$WORKFLOW_REPO\/\$WORKFLOW_SHA\/\$file/);
   assert.match(smoke, /WORKFLOW_REPO: \$\{\{ job\.workflow_repository \}\}\n\s+WORKFLOW_SHA: \$\{\{ job\.workflow_sha \}\}/);
   assert.match(smoke, /node-version-file: \$\{\{ runner\.temp \}\}\/\.node-version/);
-  assert.match(smoke, /jq -r '\.repos\[\] \| "\\\(\.package\) \\\(\.repo\)"' "\$RUNNER_TEMP\/repos\.json"/);
+  assert.match(smoke, /sh "\$RUNNER_TEMP\/upgrade-smoke-versions\.sh" --find "\$RUNNER_TEMP\/repos\.json"/);
 });
 
 test('upgrade-smoke.yml runs the Ubuntu steps on macOS only for the release merge group or a PR that changes the macOS tests, under the same check names', () => {

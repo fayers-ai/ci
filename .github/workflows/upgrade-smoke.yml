@@ -86,10 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
-        run: |
-          jq -r '.repos[] | "\(.package) \(.repo)"' "$RUNNER_TEMP/repos.json" | while read -r package repo; do
-            echo "$package=$(gh release view -R "$OWNER/$repo" --json tagName -q .tagName)" >> "$GITHUB_OUTPUT"
-          done
+        run: sh "$RUNNER_TEMP/upgrade-smoke-versions.sh" --find "$RUNNER_TEMP/repos.json" >> "$GITHUB_OUTPUT"
 
       - name: Use a temporary home
         run: |
