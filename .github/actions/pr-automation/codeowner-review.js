@@ -182,13 +182,27 @@ async function otherApproved({ github, context, pr, comments, reviews }) {
   return false;
 }
 
-/** The tier labels on the PR, where one the repo owner did not add last counts as review:non-owner. */
-async function ownerTierLabels({ github, context, pr }) {
+/** Whether Copilot's latest review of the repo owner's own PR approved its head commit. The owner may add review:agent to their own PR, so the approval stands in for that label. */
+async function copilotApprovedOwnerPr({ github, context, pr }) {
+  if (!isOwnerPr(context, pr)) return false;
+  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const latest = reviews.filter(isCopilotReview).at(-1);
+  return latest?.state === 'APPROVED' && latest.commit_id === pr.head.sha;
+}
+
+/** The tier labels on the PR, where one the repo owner did not add last counts as review:non-owner, except review:agent on the owner's PR that Copilot approved. A Copilot-approved owner PR without a tier label gets review:agent. */
+async function ownerTierLabels({ github, context, core, pr }) {
   const names = (pr.labels ?? []).map(({ name }) => name);
-  if (!names.some((name) => Object.hasOwn(TIERS, name))) return names;
+  const agent = TIERS['review:agent'].label;
+  if (!names.some((name) => Object.hasOwn(TIERS, name))) {
+    if (!(await copilotApprovedOwnerPr({ github, context, pr }))) return names;
+    await syncLabel({ github, core, target: { ...context.repo, issue_number: pr.number }, names, label: agent, active: true });
+    return [...names, agent.name];
+  }
   const events = await github.paginate(github.rest.issues.listEvents, { ...context.repo, issue_number: pr.number, per_page: 100 });
   const addedByOwner = (name) => events.findLast((event) => event.event === 'labeled' && event.label.name === name)?.actor?.login.toLowerCase() === ownerLogin(context.repo);
-  return names.map((name) => (Object.hasOwn(TIERS, name) && !addedByOwner(name) ? 'review:non-owner' : name));
+  const copilotAgent = names.includes(agent.name) && !addedByOwner(agent.name) && (await copilotApprovedOwnerPr({ github, context, pr }));
+  return names.map((name) => (Object.hasOwn(TIERS, name) && !addedByOwner(name) && !(copilotAgent && name === agent.name) ? 'review:non-owner' : name));
 }
 
 /** Returns [state, description, owners to ask, logins that reviewed]: the review owners when the tier requests them, and the repo owner when the tier needs their approval on another author's PR. The repo owner did not review unless they requested changes or their approval still holds. */
@@ -201,7 +215,7 @@ async function evaluate({ github, context, core, pr }) {
   const reviews = async () => (loadedReviews ??= (await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 })).filter((review) => !isCopilotReview(review)));
   let ownerResult;
   const approvals = { owner: () => (ownerResult ??= ownerApproved({ github, context, pr, comments, reviews })), other: () => otherApproved({ github, context, pr, comments, reviews }) };
-  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, pr }), approvals, !isOwnerPr(context, pr));
+  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr }), approvals, !isOwnerPr(context, pr));
   if (tier?.assignOwner) await assignOwner({ github, context, core, pr });
   const repoOwner = ownerLogin(context.repo);
   const askOwner = Boolean(tier?.owner) && !isOwnerPr(context, pr);
