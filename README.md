@@ -31,6 +31,7 @@ Rules for agents that change this repo are in `AGENTS.md`.
   - A tier label the repo owner did not add last counts as `review:non-owner`. A push that changes the PR diff voids another collaborator's approval.
   - Other required reviews still apply.
 - Automation removes a label a person added in two cases: state labels when a PR closes, and a label re-added while already present, because GitHub records no event for it.
+- When a PR closes unmerged, automation deletes its head branch. It keeps a branch from a fork, the default branch, release branches, `python-coverage-comment-action-data`, `benchmark-badge`, `pr-assets/*`, `gh-readonly-queue/*`, and a branch another open PR uses as its base or head.
 
 ## Releases
 
