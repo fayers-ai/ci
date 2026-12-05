@@ -5,6 +5,7 @@ const MARKER = '<!-- thanks -->';
 const PR_LINK = /\(\[#(\d+)\]\(([^)]+?)\/issues\/\1\)\)/;
 const CHANGELOG = 'CHANGELOG.md';
 const CREDIT = / by @[\w-]+$/;
+const LOOKUP_BATCH = 8;
 
 function isBot(user) {
   return user.type === 'Bot' || user.login.endsWith('[bot]');
@@ -17,9 +18,14 @@ async function prCredits(github, { owner, repo, base, head }) {
     (response) => response.data.commits,
   );
   const credits = new Map();
-  for (const { sha } of commits) {
-    const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: sha });
-    for (const { number, user, merged_at } of pulls) {
+  const pulls = [];
+  for (let i = 0; i < commits.length; i += LOOKUP_BATCH) {
+    const batch = commits.slice(i, i + LOOKUP_BATCH);
+    const responses = await Promise.all(batch.map(({ sha }) => github.rest.repos.listPullRequestsAssociatedWithCommit({ owner, repo, commit_sha: sha })));
+    pulls.push(...responses.map(({ data }) => data));
+  }
+  for (const commitPulls of pulls) {
+    for (const { number, user, merged_at } of commitPulls) {
       if (!merged_at) {
         continue;
       }
