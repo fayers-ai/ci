@@ -105,7 +105,7 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 
 ## PR template
 
-- The `automate` job sets the `pr-template-check` commit status with `github.token` on every PR event except `closed`, so the latest run in the PR's concurrency group sets it on the head. Bot PRs skip the body check, and same-repo `bot/shared-files` and release PRs also skip the synced file check. When the check cannot run, the status is error.
+- The `automate` job sets the `pr-template-check` commit status with `github.token` on every PR event except `closed`, so the latest run in the PR's concurrency group sets it on the head. Bot PRs skip the body check, and same-repo bot `bot/shared-files` and release PRs also skip the synced file check and the yappy check. When the check cannot run, the status is error.
 - `blocked:checks` follows failing required check runs and required commit statuses, except `unblocked`.
 
 ## Upgrade smoke
