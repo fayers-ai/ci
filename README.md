@@ -28,7 +28,7 @@ Rules for agents that change this repo are in `AGENTS.md`.
   - `review:agent`: passes with no human approval and asks no one.
   - `review:owner`: passes once the repo owner approves. On their own PR, the owner comments `approved`, and automation assigns the repo owner to the PR once it is ready. On another author's PR, the owner approves with a GitHub review, and automation asks the owner for that review. A push that changes the PR diff voids the approval. A rebase that keeps the diff, or only drops lines the base branch already changed, keeps it.
   - `review:non-owner`: needs the owner's approval and an approval from another collaborator with write access, who is not the author. Only this label asks the review owners for a review.
-  - A tier label the repo owner did not add last counts as `review:non-owner`. A push that changes the PR diff voids another collaborator's approval.
+  - A tier label the repo owner did not add last counts as `review:non-owner`. When Copilot's latest review approves the repo owner's own PR, automation adds `review:agent` to it if it has no review label, and that label counts. A push that changes the PR diff voids another collaborator's approval.
   - Other required reviews still apply.
 - Automation removes a label a person added in two cases: state labels when a PR closes, and a label re-added while already present, because GitHub records no event for it.
 - When a PR closes unmerged, automation deletes its head branch. It keeps a branch from a fork, the default branch, release branches, `python-coverage-comment-action-data`, `benchmark-badge`, `pr-assets/*`, `gh-readonly-queue/*`, and a branch another open PR uses as its base or head.
