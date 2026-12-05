@@ -2,6 +2,7 @@ const { RELEASE_BRANCH_PREFIX } = require('../../scripts/constants.js');
 const { STATE_LABELS, clearStateLabels } = require('./label-conflicts.js');
 const { PROJECT_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, fetchPr, sync } = require('./sync-project-status.js');
 const { check: checkDependencies } = require('../check-dependencies/check-dependencies.js');
+const { deleteClosedBranch } = require('./delete-branch.js');
 
 const SWEEP_WINDOW_MS = 2 * 60 * 60 * 1000;
 /** A PR closed this recently may still have its live closed event run in flight. */
@@ -40,9 +41,9 @@ async function missedClosed({ github, context, project, now }) {
 /**
  * PR event runs never start for a PR with a merge conflict, so its closed event can be lost.
  * For each PR findMissedClosed listed that is still closed, clears its state labels first, rechecks its dependents
- * only when it had state labels, then syncs the board. A later board failure then replays only the board sync.
+ * only when it had state labels, syncs the board, then deletes the branch of a PR closed unmerged. A later board failure then replays only the board sync.
  */
-async function replayClosed({ github, context, core, getOctokit, automationToken, dependenciesToken, numbers, project, handlers = { clearStateLabels, checkDependencies, sync } }) {
+async function replayClosed({ github, context, core, getOctokit, automationToken, dependenciesToken, numbers, project, handlers = { clearStateLabels, checkDependencies, sync, deleteClosedBranch } }) {
   const client = getOctokit(automationToken);
   for (const number of JSON.parse(numbers)) {
     try {
@@ -53,6 +54,7 @@ async function replayClosed({ github, context, core, getOctokit, automationToken
       await handlers.clearStateLabels({ removeClient: client, context: closed, core });
       if (hasStateLabel(pr)) await handlers.checkDependencies({ github, context: closed, core, getOctokit, token: dependenciesToken || automationToken });
       if (project) await handlers.sync({ github: client, context: closed, core });
+      await handlers.deleteClosedBranch({ client, context: closed, core });
     } catch (error) {
       core.warning(`Could not replay the closed event of PR #${number}: ${error.message}`);
     }

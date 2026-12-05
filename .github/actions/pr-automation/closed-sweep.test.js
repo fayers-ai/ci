@@ -25,7 +25,7 @@ async function find({ prs, boards = {}, project = true }) {
 
 async function replay({ prs, numbers = prs.map(({ number }) => number), project = true }) {
   const calls = [];
-  const replayed = (kind) => async ({ context, github, removeClient, token }) => calls.push([kind, context.payload.pull_request.number, context.payload.action, context.eventName, context.repo.repo, github?.name ?? removeClient?.name, token]);
+  const replayed = (kind) => async ({ context, github, removeClient, client, token }) => calls.push([kind, context.payload.pull_request.number, context.payload.action, context.eventName, context.repo.repo, github?.name ?? removeClient?.name ?? client?.name, token]);
   const github = { name: 'github', rest: { pulls: { get: async ({ pull_number }) => ({ data: prs.find(({ number }) => number === pull_number) }) } } };
   await replayClosed({
     github,
@@ -36,7 +36,7 @@ async function replay({ prs, numbers = prs.map(({ number }) => number), project 
     dependenciesToken: 'org',
     numbers: JSON.stringify(numbers),
     project,
-    handlers: { clearStateLabels: replayed('labels'), checkDependencies: replayed('dependencies'), sync: replayed('sync') },
+    handlers: { clearStateLabels: replayed('labels'), checkDependencies: replayed('dependencies'), sync: replayed('sync'), deleteClosedBranch: replayed('branch') },
   });
   return calls;
 }
@@ -44,6 +44,7 @@ async function replay({ prs, numbers = prs.map(({ number }) => number), project 
 const labels = (number) => ['labels', number, 'closed', 'pull_request', 'r', 'octokit:app', undefined];
 const dependencies = (number) => ['dependencies', number, 'closed', 'pull_request', 'r', 'github', 'org'];
 const sync = (number) => ['sync', number, 'closed', 'pull_request', 'r', 'octokit:app', undefined];
+const branch = (number) => ['branch', number, 'closed', 'pull_request', 'r', 'octokit:app', undefined];
 
 test('finds recently closed PRs that kept a state label or are not done on the board, and rechecks dependents only for a state label', async () => {
   const prs = [closedPr(1, { labels: ['blocked:conflicts'] }), closedPr(2), closedPr(3), closedPr(4, { labels: ['review:agent'] })];
@@ -74,11 +75,11 @@ test('a failed lookup warns and finds no PRs, so the job goes on', async () => {
 
 test('replays the closed event: clears labels first, rechecks dependents only when state labels were present, then syncs the board', async () => {
   const calls = await replay({ prs: [closedPr(1, { labels: ['blocked:conflicts'] }), closedPr(2)] });
-  assert.deepEqual(calls, [labels(1), dependencies(1), sync(1), labels(2), sync(2)]);
+  assert.deepEqual(calls, [labels(1), dependencies(1), sync(1), branch(1), labels(2), sync(2), branch(2)]);
 });
 
 test('without the project board the replay leaves the board alone', async () => {
-  assert.deepEqual(await replay({ prs: [closedPr(1, { labels: ['blocked:checks'] })], project: false }), [labels(1), dependencies(1)]);
+  assert.deepEqual(await replay({ prs: [closedPr(1, { labels: ['blocked:checks'] })], project: false }), [labels(1), dependencies(1), branch(1)]);
 });
 
 test('a PR reopened since it was found is not replayed', async () => {
@@ -95,7 +96,7 @@ test('a failed replay warns and the sweep goes on', async () => {
     automationToken: 'app',
     numbers: '[1,2]',
     project: false,
-    handlers: { clearStateLabels: async ({ context }) => { if (context.payload.number === 1) throw new Error('boom'); calls.push(context.payload.number); }, checkDependencies: async () => {}, sync: async () => {} },
+    handlers: { clearStateLabels: async ({ context }) => { if (context.payload.number === 1) throw new Error('boom'); calls.push(context.payload.number); }, checkDependencies: async () => {}, sync: async () => {}, deleteClosedBranch: async () => {} },
   });
   assert.deepEqual(calls, ['Could not replay the closed event of PR #1: boom', 2]);
 });
