@@ -32,8 +32,14 @@ runs:
         from pathlib import Path
 
         from llm_prompts.install import prompts_dir
-        from llm_prompts.size_guard import check
-        from llm_prompts.size_report import compare, render_markdown
+        try:
+            from llm_prompts.size.guard import check
+            from llm_prompts.size.report import compare, render_markdown
+        except ModuleNotFoundError as error:
+            if not (error.name or "").startswith("llm_prompts.size"):
+                raise
+            from llm_prompts.size_guard import check
+            from llm_prompts.size_report import compare, render_markdown
 
         head = Path(os.environ["PROMPTS_ROOT"]).resolve()
         if not head.is_dir():
