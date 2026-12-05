@@ -102,7 +102,8 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 - The `automate` job in `pr-automation.yml` runs on `merge_group` events with `github.token` and mints no app token. `merge-group.js` reads the PR number from the group's `head_ref` and reads the PR before it sets any status. It reads the base branch's required checks. For each one named `pr-template-check`, `check-dependencies` or `codeowner-review`, or ending in ` / ` and one of them, it copies the PR head's commit status, or else its latest check run, to the group commit. A missing state is failure. It sets a required `up-to-date` to success while a ruleset still requires it, and `unblocked` from the PR's labels, failure when blocked. A `head_ref` with no PR number sets only `unblocked`, to failure.
 - A PR in the merge queue that gets a blocked label is removed from it with the automation token: on a `labeled` event, and when `syncLabel` or `check-dependencies` adds the label.
 - `queue-alerts.js` uses the automation token, which needs issues write. `requeueRelease` runs on `dequeued` and acts only when the `reason` that `pr-event.yml` records is `failed_checks` or `checks_timed_out`, in any case. `clearRequeue` removes `autorelease: requeued` on `synchronize`, so each head gets one retry. `alertMissingStatuses` runs on `schedule` and counts an hour from the oldest status or check run on the head, else from the head commit's committer date. `raise` comments on the open alert issue once per marker.
-- The `automate` job skips `workflow_run` events of `gh-readonly-queue/` branches and `repository_dispatch` events other than `dependencies-recheck`.
+- `project-automation.yml` groups each `workflow_run` event that is not from `pr-event.yml` by its workflow name and PR number, else head commit, and cancels the run in progress. `templates/workflows/size-comment.yml` does the same by PR number, else run id.
+- The `automate` job skips `workflow_run` events of `gh-readonly-queue/` branches or of a cancelled run or a push, and `repository_dispatch` events other than `dependencies-recheck`.
 
 ## PR template
 
@@ -118,6 +119,7 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 - Shims make `sudo`, `systemctl` and `launchctl` fail, so `mcp-memory setup-service` installs no system service. The shims stay on PATH for the caller's recipes.
 - The shims are a shortcut. Replace them with `MCP_MEMORY_NO_SERVICE=1` once fayers-ai/memory#260 is in the latest release.
 - The job runs the mcp-memory server itself on a free `MCP_MEMORY_PORT`.
+- `.github/scripts/upgrade-smoke-versions.sh --find` reads the latest release of each tool before the install. It retries a read that hits a rate limit after 10, 30 and 60 seconds, and fails on an empty tag.
 - It installs the Claude Code CLI and the latest releases with `llm-prompts setup` and `llm-prompts install claude-code`. It checks with `.github/scripts/upgrade-smoke-versions.sh`, read at its own workflow commit, that each tool is at its latest release from before the install or at check time, and that Claude Code has the memory server, then runs `just upgrade-seed`.
 - It points the `repo` tool's config entry at the PR head commit, then runs `llm-prompts update`. It restarts the memory server, then runs `just upgrade-smoke` and `llm-prompts update` again.
 - Outside fayers-ai/hooks, it then runs `cline-hook plugins` and `.github/scripts/upgrade-smoke-hooks.sh cline-hook`. It fails if a command fails or the cline-hooks log has an error.

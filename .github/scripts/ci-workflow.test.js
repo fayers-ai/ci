@@ -14,6 +14,16 @@ test('ci.yml gives each pull request one group and each other run its own group'
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', ...parts), 'utf8');
 
+test('pr-automation.yml skips a workflow_run event of a cancelled run or a push', () => {
+  assert.match(read('.github', 'workflows', 'pr-automation.yml'), /\n {4}if: [^\n]*&& github\.event\.workflow_run\.conclusion != 'cancelled' && github\.event\.workflow_run\.event != 'push' &&/);
+});
+
+test('project automation and the size comment caller cancel a superseded workflow_run run of the same PR', () => {
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /format\('run-\{0\}-\{1\}', github\.event\.workflow_run\.name, github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.event\.workflow_run\.head_sha\)/);
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /cancel-in-progress: [^\n]*github\.event_name == 'workflow_run' && github\.event\.workflow_run\.path != /);
+  assert.match(read('templates', 'workflows', 'size-comment.yml'), /group: size-comment-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.event\.workflow_run\.id \}\}\n {2}cancel-in-progress: true/);
+});
+
 test('sync-shared-files.yml runs on a change to every file of the manifest', () => {
   const sync = read('.github', 'workflows', 'sync-shared-files.yml');
   for (const { from } of JSON.parse(read('.github', 'shared-files.json'))) {
@@ -53,7 +63,7 @@ test('upgrade-smoke.yml reads repos.json and .node-version at its own commit', (
   assert.match(smoke, /raw\.githubusercontent\.com\/\$WORKFLOW_REPO\/\$WORKFLOW_SHA\/\$file/);
   assert.match(smoke, /WORKFLOW_REPO: \$\{\{ job\.workflow_repository \}\}\n\s+WORKFLOW_SHA: \$\{\{ job\.workflow_sha \}\}/);
   assert.match(smoke, /node-version-file: \$\{\{ runner\.temp \}\}\/\.node-version/);
-  assert.match(smoke, /jq -r '\.repos\[\] \| "\\\(\.package\) \\\(\.repo\)"' "\$RUNNER_TEMP\/repos\.json"/);
+  assert.match(smoke, /sh "\$RUNNER_TEMP\/upgrade-smoke-versions\.sh" --find "\$RUNNER_TEMP\/repos\.json"/);
 });
 
 test('upgrade-smoke.yml runs the Ubuntu steps on macOS only for the release merge group or a PR that changes the macOS tests, under the same check names', () => {
