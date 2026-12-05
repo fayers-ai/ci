@@ -81,7 +81,7 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 
 - A daily run of `releases.yml` enables auto-merge on each release PR. It uses the org app, or the RELEASER app when the org app is not set.
 - `release-please.yml` writes the release note credits.
-- `thanks.js` groups entries by scope under `#### scope` headings in the release PR body, the release body and the newest version of `CHANGELOG.md` on the release branch. It commits `CHANGELOG.md` only when the text changes. `release-please.yml` runs the auto-merge step after that commit. With `always-update`, each run rebuilds the release branch and commits the grouped `CHANGELOG.md` again, so each run pushes twice.
+- `thanks.js` groups entries by scope under `#### scope` headings in the release PR body, the release body and the newest version of `CHANGELOG.md` on the release branch. It looks up the PR credits `LOOKUP_BATCH` commits at a time. It commits `CHANGELOG.md` only when the text changes. `release-please.yml` runs the auto-merge step after that commit. With `always-update`, each run rebuilds the release branch and commits the grouped `CHANGELOG.md` again, so each run pushes twice.
 - Each repo calls `release-dispatch.yml` on push to main, which triggers `releases.yml` for that repo.
 - On release PRs (`release-please--branches--main`), the shared prompt, size comment and benchmark comment jobs skip. Dependency, codeowner review, labelling and auto-merge jobs still run.
 
@@ -107,13 +107,13 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 
 ## PR template
 
-- The `automate` job sets the `pr-template-check` commit status with `github.token` on every PR event except `closed`, so the latest run in the PR's concurrency group sets it on the head. Bot PRs skip the body check, and same-repo `bot/shared-files` and release PRs also skip the synced file check. When the check cannot run, the status is error.
+- The `automate` job sets the `pr-template-check` commit status with `github.token` on every PR event except `closed`, so the latest run in the PR's concurrency group sets it on the head. Bot PRs skip the body check, and same-repo bot `bot/shared-files` and release PRs also skip the synced file check and the yappy check. When the check cannot run, the status is error.
 - `blocked:checks` follows failing required check runs and required commit statuses, except `unblocked`.
 
 ## Upgrade smoke
 
 - Callers run `upgrade-smoke.yml` with `workflow_call`.
-- Job `upgrade-smoke` runs on Ubuntu. Job `upgrade-smoke-macos` runs the same steps through YAML anchors on macOS, only in a merge group that holds the release PR or on a PR that changes the macOS tests. Job `macos-check` finds, in a merge group, a commit between its base and head whose subject starts with `chore(main): release`. On a PR, it finds a changed `macos-test:` line in the calling workflow, or a changed header line of one of the `macos-test` recipes in the justfile. It matches only those lines, so a change to a recipe's body or to a recipe it calls does not run macOS. Otherwise `upgrade-smoke-macos` is skipped, so its required check `upgrade-smoke (macos-latest)` passes. Each job times out after 30 minutes.
+- Job `upgrade-smoke` runs on Ubuntu. Job `upgrade-smoke-macos` runs the same steps through YAML anchors on macOS, only in a merge group that holds the release PR or on a PR that changes the macOS tests. Job `macos-check` finds, in a merge group, a commit between its base and head whose subject starts with `chore(main): release`. On a PR, it finds a changed `macos-test:` line in the calling workflow, or a changed header line of one of the `macos-test` recipes in the justfile. It matches only those lines, so a change to a recipe's body or to a recipe it calls does not run macOS. Otherwise `upgrade-smoke-macos` is skipped, so its required check `upgrade-smoke (macos-latest)` passes. Each job times out after 30 minutes. On a release PR, `upgrade-smoke` and `macos-check` skip, so both required checks pass, and the merge group still runs them.
 - With the `macos-test` input, the macOS job runs the `setup` action and then each of those just recipes in its own `just` call before the smoke steps. The smoke steps then use the Node version of the ci repo's `.node-version`.
 - HOME, the XDG folders and `LLM_PROMPTS_HOME` point at a temporary folder.
 - Shims make `sudo`, `systemctl` and `launchctl` fail, so `mcp-memory setup-service` installs no system service. The shims stay on PATH for the caller's recipes.

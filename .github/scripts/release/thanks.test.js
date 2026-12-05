@@ -12,7 +12,7 @@ function fakeCore() {
 }
 
 function fakeGithub({ changelog = '', changelogError, releases = [{ id: 1, tag_name: 'v0.1.0', body: 'notes' }], pr = { number: 9, body: 'release body' }, commits = {} } = {}) {
-  const calls = { compare: [], updatePull: [], updateRelease: [], commit: [] };
+  const calls = { compare: [], updatePull: [], updateRelease: [], commit: [], inFlight: 0, maxInFlight: 0 };
   const compareCommitsWithBasehead = () => {};
   return {
     calls,
@@ -25,7 +25,12 @@ function fakeGithub({ changelog = '', changelogError, releases = [{ id: 1, tag_n
       repos: {
         compareCommitsWithBasehead,
         listReleases: async () => ({ data: releases }),
-        listPullRequestsAssociatedWithCommit: async ({ commit_sha }) => ({ data: commits[commit_sha] }),
+        listPullRequestsAssociatedWithCommit: async ({ commit_sha }) => {
+          calls.maxInFlight = Math.max(calls.maxInFlight, ++calls.inFlight);
+          await new Promise(setImmediate);
+          calls.inFlight--;
+          return { data: commits[commit_sha] };
+        },
         updateRelease: async (params) => calls.updateRelease.push(params),
         getContent: async () => {
           if (changelogError) {
@@ -97,6 +102,17 @@ test('groups the release PR body and release body by scope', async () => {
   await thank({ github, core: fakeCore(), owner: 'o', repo: 'r', releaseTag: 'v2' });
   assert.match(github.calls.updatePull[0].body, /#### deps\n\n\* one /);
   assert.match(github.calls.updateRelease[0].body, /#### deps\n\n\* one /);
+});
+
+test('looks up the credits 8 commits at a time and writes the PR body once', async () => {
+  const numbers = Array.from({ length: 20 }, (_, i) => i + 1);
+  const body = numbers.map((n) => changelogLine(n, `change ${n}`)).join('\n');
+  const commits = Object.fromEntries(numbers.map((n) => [`c${n}`, [merged(human('alice'), n)]]));
+  const github = fakeGithub({ pr: { number: 9, body }, commits });
+  await thank({ github, core: fakeCore(), owner: 'o', repo: 'r' });
+  assert.equal(github.calls.maxInFlight, 8);
+  assert.equal(github.calls.updatePull.length, 1);
+  assert.match(github.calls.updatePull[0].body, /change 20 .* by @alice$/);
 });
 
 test('commits the grouped newest changelog version to the release branch, once', async () => {

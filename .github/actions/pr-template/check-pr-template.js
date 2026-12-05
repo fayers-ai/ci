@@ -147,17 +147,17 @@ async function run({ github, context, core, status }) {
   const pr = context.payload.pull_request;
   if (!pr) return;
   const report = reporter(github, context);
+  const bot = pr.user?.type === 'Bot';
+  if (bot && isSyncOrRelease(pr, context)) {
+    if (status) await report('success', 'Bot PRs skip the template check');
+    return;
+  }
   const body = (await github.rest.pulls.get({ ...context.repo, pull_number: pr.number })).data.body ?? '';
   const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
   try {
     await checkYappy({ github, context, body, files });
   } catch (error) {
     core.warning(`Yappy check skipped: ${error.message}`);
-  }
-  const bot = pr.user?.type === 'Bot';
-  if (bot && isSyncOrRelease(pr, context)) {
-    if (status) await report('success', 'Bot PRs skip the template check');
-    return;
   }
 
   const templateSections = parseTemplateSections(fs.readFileSync(path.join(CANONICAL_ROOT, '.github', 'PULL_REQUEST_TEMPLATE.md'), 'utf8'));

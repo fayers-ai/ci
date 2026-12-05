@@ -227,6 +227,14 @@ for (const ref of ['bot/shared-files', 'release-please--branches--main']) {
   });
 }
 
+for (const ref of ['bot/shared-files', 'release-please--branches--main']) {
+  test(`check posts no yappy label or comment on a same-repo bot ${ref} PR`, async () => {
+    const calls = await runCheck({ files: [{ filename: 'src/app.js', patch: lines('code', 300) }], user: { type: 'Bot' }, head: { ref } });
+
+    assert.deepEqual(calls, []);
+  });
+}
+
 test('check runs the parity check on a fork PR named like the sync branch', async () => {
   const failures = [];
   const copies = { '.github/PULL_REQUEST_TEMPLATE.md': 'drifted' };

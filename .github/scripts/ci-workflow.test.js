@@ -66,10 +66,10 @@ test('upgrade-smoke.yml reads repos.json and .node-version at its own commit', (
   assert.match(smoke, /sh "\$RUNNER_TEMP\/upgrade-smoke-versions\.sh" --find "\$RUNNER_TEMP\/repos\.json"/);
 });
 
-test('upgrade-smoke.yml runs the Ubuntu steps on macOS only for the release merge group or a PR that changes the macOS tests, under the same check names', () => {
+test('upgrade-smoke.yml runs the Ubuntu steps on macOS only for the release merge group or a PR that changes the macOS tests, skips both on the release PR, under the same check names', () => {
   const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
-  assert.match(smoke, /^ {2}upgrade-smoke:\n {4}name: upgrade-smoke \(ubuntu-latest\)\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 30\n {4}permissions: &permissions\n[\s\S]*\n {4}env: &env\n[\s\S]*\n {4}steps: &steps\n/m);
-  assert.match(smoke, /^ {2}macos-check:\n {4}if: contains\(fromJSON\('\["merge_group", "pull_request"\]'\), github\.event_name\)\n/m);
+  assert.match(smoke, /^ {2}upgrade-smoke:\n {4}name: upgrade-smoke \(ubuntu-latest\)\n {4}if: github\.head_ref != 'release-please--branches--main'\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 30\n {4}permissions: &permissions\n[\s\S]*\n {4}env: &env\n[\s\S]*\n {4}steps: &steps\n/m);
+  assert.match(smoke, /^ {2}macos-check:\n {4}if: contains\(fromJSON\('\["merge_group", "pull_request"\]'\), github\.event_name\) && github\.head_ref != 'release-please--branches--main'\n/m);
   assert.ok(smoke.includes(`git log --format=%s "$BASE_SHA..$HEAD_SHA" | grep -q '^chore(main): release'`));
   assert.ok(smoke.includes(`git diff -U0 "$BASE_SHA...$HEAD_SHA" -- "$CALLER" | grep -q '^[-+].*macos-test:'`));
   assert.ok(smoke.includes(`git diff -U0 "$BASE_SHA...$HEAD_SHA" -- justfile | grep -Eq "^[-+]\${recipe}[ :]"`));
