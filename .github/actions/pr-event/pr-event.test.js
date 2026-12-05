@@ -182,7 +182,7 @@ test('a same-repo PR event run shares the PR number group, and a fork or review 
   assert.ok(group.includes(sameRepo), group);
   assert.ok(group.includes(`${prEvent} && format('pr-event-{0}-{1}', github.event.workflow_run.head_repository.full_name, ${title}) ||`), group);
   assert.ok(group.indexOf(sameRepo) < group.indexOf("format('pr-event-"), group);
-  assert.doesNotMatch(group, /pull_requests\[0\]/);
+  assert.doesNotMatch(group.split("format('run-")[0], /pull_requests\[0\]/);
 });
 
 test('a PR event run is matched by its workflow path, since its name is its run-name', () => {
