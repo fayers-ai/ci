@@ -1,7 +1,7 @@
 const CONTRIBUTE_BRANCH = /^[^/]+\/contribute\//;
 
-const ENABLE_AUTO_MERGE = `mutation($id: ID!) {
-  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
+const ENABLE_AUTO_MERGE = `mutation($id: ID!, $head: GitObjectID) {
+  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) {
     clientMutationId
   }
 }`;

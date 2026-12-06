@@ -1,5 +1,5 @@
 name: PR event
-run-name: ${{ github.event.action == 'review_requested' && format('review-requested-{0}-{1}', github.event.pull_request.number, github.event.requested_reviewer.login || github.event.requested_team.slug) || github.event.pull_request.number }}
+run-name: ${{ github.event.action == 'review_requested' && format('review-requested-{0}-{1}', github.event.pull_request.number, github.event.requested_reviewer.login || github.event.requested_team.slug) || github.event.action == 'dequeued' && format('dequeued-{0}-{1}', github.event.pull_request.number, github.run_id) || github.event.pull_request.number }}
 
 on:
   pull_request:

@@ -186,7 +186,7 @@ runs:
           const { dequeueBlocked } = require(`${process.env.ACTION_PATH}/merge-group.js`)
           await dequeueBlocked({ github, context, core })
 
-    - name: Requeue a release PR that left the merge queue
+    - name: Requeue a PR that left the merge queue
       if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && inputs.event-action == 'dequeued'
       continue-on-error: true
       uses: actions/github-script@v9
@@ -197,10 +197,10 @@ runs:
         github-token: ${{ inputs.automation-token }}
         script: |
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
-          const { requeueRelease } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
-          await requeueRelease({ github, context, core })
+          const { requeue } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
+          await requeue({ github, context, core })
 
-    - name: Clear the requeue mark of a release PR whose head moved
+    - name: Clear the requeue mark of a PR whose head moved
       if: inputs.event-name == 'pull_request' && inputs.event-action == 'synchronize'
       continue-on-error: true
       uses: actions/github-script@v9
