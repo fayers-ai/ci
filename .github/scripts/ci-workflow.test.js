@@ -84,6 +84,17 @@ test('upgrade-smoke.yml runs the macos-test recipes only on macOS, before the sm
   assert.ok(smoke.includes('        run: |\n          read -ra recipes <<< "$RECIPES"\n          for recipe in "${recipes[@]}"; do\n            just "$recipe"\n          done\n', run));
 });
 
+test('upgrade-smoke.yml points every other tool at its main head in a merge group that holds a release commit', () => {
+  const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
+  const find = smoke.indexOf("      - name: Find the other tools' main heads for a release merge group\n        if: github.event_name == 'merge_group'\n");
+  assert.ok(find > 0 && find < smoke.indexOf('      - name: Point the tool at the PR head'));
+  assert.ok(smoke.includes(`gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.commits[].commit.message | split("\\n")[0]' | grep -q '^chore(main): release' || exit 0`));
+  assert.ok(smoke.includes(`select(.id != $id)`));
+  assert.ok(smoke.includes('sha="$(gh api "repos/$OWNER/$repo/commits/main" --jq .sha)"'));
+  assert.ok(smoke.includes('done > "$RUNNER_TEMP/main-heads"'));
+  assert.ok(smoke.includes('pins += [tuple(line.split()) for line in heads.read_text(encoding="utf-8").splitlines()]'));
+});
+
 test('upgrade-smoke.yml reads the llm-prompts repo from repos.json', () => {
   const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
   assert.match(smoke, /prompts_repo="\$\(jq -er '\.repos\[\] \| select\(\.id == "prompts"\) \| \.repo' "\$registry"\)"\n\s+echo "PROMPTS_REPO=\$prompts_repo"/);

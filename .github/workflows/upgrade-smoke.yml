@@ -160,6 +160,19 @@ jobs:
 
       - run: just upgrade-seed
 
+      - name: Find the other tools' main heads for a release merge group
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.commits[].commit.message | split("\n")[0]' | grep -q '^chore(main): release' || exit 0
+          jq -r --arg id "$TOOL_ID" '.repos[] | select(.id != $id) | "\(.package) \(.repo)"' "$RUNNER_TEMP/repos.json" | while read -r package repo; do
+            sha="$(gh api "repos/$OWNER/$repo/commits/main" --jq .sha)"
+            echo "$package $repo $sha"
+          done > "$RUNNER_TEMP/main-heads"
+
       - name: Point the tool at the PR head
         env:
           OWNER: ${{ github.repository_owner }}
@@ -170,16 +183,20 @@ jobs:
 
           import tomlkit
 
-          repo, ref = os.environ["TOOL_PACKAGE"], os.environ["HEAD_SHA"]
+          heads = Path(os.environ["RUNNER_TEMP"]) / "main-heads"
+          pins = [(os.environ["TOOL_PACKAGE"], os.environ["TOOL_REPO"], os.environ["HEAD_SHA"])]
+          if heads.exists():
+              pins += [tuple(line.split()) for line in heads.read_text(encoding="utf-8").splitlines()]
           path = Path(os.environ["LLM_PROMPTS_HOME"]) / "llm-prompts" / "config" / "config.toml"
           doc = tomlkit.parse(path.read_text(encoding="utf-8"))
-          tool = next((t for t in doc["tools"] if t["name"] == repo), None)
-          if tool is None:
-              raise SystemExit(f"No [[tools]] entry named {repo} in {path}")
-          tool["source"] = f"git+https://github.com/{os.environ['OWNER']}/{os.environ['TOOL_REPO']}.git"
-          tool["ref"] = ref
+          for package, repo, ref in pins:
+              tool = next((t for t in doc["tools"] if t["name"] == package), None)
+              if tool is None:
+                  raise SystemExit(f"No [[tools]] entry named {package} in {path}")
+              tool["source"] = f"git+https://github.com/{os.environ['OWNER']}/{repo}.git"
+              tool["ref"] = ref
+              print(f"{package}: ref = {ref}")
           path.write_text(tomlkit.dumps(doc), encoding="utf-8")
-          print(f"{repo}: ref = {ref}")
           PY
 
       - run: llm-prompts update
