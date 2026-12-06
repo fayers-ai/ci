@@ -18,7 +18,39 @@ runs:
   using: composite
   steps:
     - name: Download the PR event record
+      id: download
       if: github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/pr-event.yml' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+      continue-on-error: true
+      uses: actions/download-artifact@v8
+      with:
+        name: pr-event
+        path: ${{ runner.temp }}/pr-event-record
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ inputs.github-token }}
+
+    - name: Wait before retrying the download
+      if: steps.download.outcome == 'failure'
+      shell: bash
+      run: sleep 10
+
+    - name: Retry the PR event record download
+      id: retry
+      if: steps.download.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/download-artifact@v8
+      with:
+        name: pr-event
+        path: ${{ runner.temp }}/pr-event-record
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ inputs.github-token }}
+
+    - name: Wait before the last download try
+      if: steps.retry.outcome == 'failure'
+      shell: bash
+      run: sleep 30
+
+    - name: Retry the PR event record download again
+      if: steps.retry.outcome == 'failure'
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
