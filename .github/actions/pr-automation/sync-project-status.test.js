@@ -202,7 +202,7 @@ test('release-please PRs are recognised by their branch', () => {
   assert.equal(isReleasePr({ payload: { pull_request: { head: { ref: 'alexfayers/fix' } } } }), false);
 });
 
-test('a scheduled run sets each open PR status from its state and skips release PRs and correct ones', async () => {
+test('a scheduled run sets each open PR status from its state and skips correct ones and syncs release PRs', async () => {
   const item = (optionId) => ({ projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId } }] } });
   const nodes = [
     { id: 'P1', ...openPr, headRefName: 'fix', headRefOid: 's1', ...item('47fc9ee4') },
@@ -221,6 +221,26 @@ test('a scheduled run sets each open PR status from its state and skips release 
     rest: { repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
   };
   await sync({ github, context: { eventName: 'schedule', repo: { owner: 'o', repo: 'r' }, payload: {} }, core: { info() {} } });
+  assert.deepEqual(updates, ['432b1b61', '432b1b61']);
+});
+
+test('a release PR event sets its project status', async () => {
+  const updates = [];
+  const github = {
+    graphql: async (query, variables) => {
+      if (/updateProjectV2ItemFieldValue/.test(query)) {
+        updates.push(variables.optionId);
+        return {};
+      }
+      if (/addProjectV2ItemById/.test(query)) {
+        return { addProjectV2ItemById: { item: { id: 'item' } } };
+      }
+      return { repository: { pullRequest: { id: 'P1', ...openPr, headRefOid: 's1', projectItems: { nodes: [] } } } };
+    },
+    rest: { repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
+  };
+  const payload = { pull_request: { number: 1, head: { ref: 'release-please--branches--main' } } };
+  await sync({ github, context: { eventName: 'pull_request', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
   assert.deepEqual(updates, ['432b1b61']);
 });
 

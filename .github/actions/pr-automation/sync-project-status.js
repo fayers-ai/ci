@@ -151,9 +151,6 @@ async function listOpenPrs(github, { owner, repo }) {
 
 async function syncOpenPrs({ github, context, core }) {
   for (const pr of await listOpenPrs(github, context.repo)) {
-    if (pr.headRefName.startsWith(RELEASE_BRANCH_PREFIX)) {
-      continue;
-    }
     try {
       await syncPr(github, context.repo, pr);
     } catch (error) {
@@ -184,10 +181,6 @@ async function sync({ github, context, core }) {
   }
   if (context.eventName === 'issues') {
     return syncIssue({ github, context, core });
-  }
-  if (isReleasePr(context)) {
-    core.info('Release PR: skipping.');
-    return;
   }
   const pr = await findPr(github, context, core, PROJECT_ITEM_FIELDS);
   if (!pr) {
