@@ -189,10 +189,49 @@ test('a transferred issue adds the issue in the destination repo unless it is pr
   assert.equal((await syncIssueEvent({ action: 'transferred', issue: { node_id: 'I_1' }, changes: changes(true) })).queries.length, 0);
 });
 
-test('the project sync runs on issue events and the workflow triggers on opened and transferred issues', () => {
+const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user = { type: 'User' }, itemOptionId } = {}) => {
+  const calls = [];
+  const github = {
+    graphql: async (query, vars) => {
+      calls.push({ query, vars });
+      if (/options/.test(query)) {
+        return { project: { field: { options: [{ id: 'opt-prog', name: 'In Progress' }, { id: 'opt-back', name: 'Backlog' }] } }, issue: { projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: itemOptionId } }] } } };
+      }
+      return {};
+    },
+  };
+  github.rest = { issues: { get: async ({ owner, repo, issue_number: number }) => {
+    calls.push({ query: 'rest', vars: { owner, repo, number } });
+    return { data: { status } };
+  } } };
+  const payload = { action: 'status_changed', issue: { number: 5, node_id: 'I_1', title: 't', user, status: staleStatus } };
+  await sync({ github, context: { eventName: 'issues', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
+  return calls.filter(({ query }) => /updateProjectV2ItemFieldValue/.test(query));
+};
+
+test('an issue status change sets the board status option with the same name, ignoring case', async () => {
+  const [update, ...rest] = await syncStatusChange({ name: 'In progress', category: 'started' });
+  assert.equal(rest.length, 0);
+  assert.deepEqual([update.vars.itemId, update.vars.optionId], ['item', 'opt-prog']);
+});
+
+test('an issue status change uses the current issue status, not the event snapshot', async () => {
+  const [update] = await syncStatusChange({ name: 'Backlog' }, { staleStatus: { name: 'In progress' } });
+  assert.equal(update.vars.optionId, 'opt-back');
+});
+
+test('an issue status change leaves the item alone when no option matches or it already matches', async () => {
+  assert.equal((await syncStatusChange({ name: 'Todo' })).length, 0);
+  assert.equal((await syncStatusChange(null)).length, 0);
+  assert.equal((await syncStatusChange({ name: 'Backlog' }, { itemOptionId: 'opt-back' })).length, 0);
+  assert.equal((await syncStatusChange({ name: 'Backlog' }, { user: { type: 'Bot' } })).length, 0);
+});
+
+test('the project sync runs on issue events and the workflow triggers on opened, transferred and status changed issues', () => {
   assert.match(actionStep('Sync project status'), /\n        inputs.event-name == 'issues' \|\|\n/);
   const workflow = fs.readFileSync(path.join(__dirname, '../../workflows/project-automation.yml'), 'utf8');
-  assert.match(workflow, /issues:\n    types: \[opened, closed, reopened, transferred\]/);
+  assert.match(workflow, /issues:\n    types: \[opened, closed, reopened, transferred, status_changed\]/);
+  assert.match(workflow, /github\.event\.action == 'status_changed' && format\('issue-status-\{0\}', github\.event\.issue\.number\) \|\| /);
   assert.match(actionStep('Check dependencies'), /inputs.event-name == 'issues' && contains\(fromJSON\('\["closed", "reopened"\]'\), inputs.event-action\)/);
 });
 

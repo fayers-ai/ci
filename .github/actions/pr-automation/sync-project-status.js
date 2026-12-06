@@ -159,7 +159,27 @@ async function syncOpenPrs({ github, context, core }) {
   }
 }
 
-async function syncIssue({ github, context: { payload }, core }) {
+async function syncIssueStatus({ github, repo, issue, core }) {
+  const { data: { status } } = await github.rest.issues.get({ ...repo, issue_number: issue.number });
+  const { project, issue: { projectItems } } = await github.graphql(
+    `query($projectId: ID!, $issueId: ID!) {
+      project: node(id: $projectId) {
+        ... on ProjectV2 { field(name: "Status") { ... on ProjectV2SingleSelectField { options { id name } } } }
+      }
+      issue: node(id: $issueId) { ... on Issue { ${PROJECT_ITEM_FIELDS} } }
+    }`,
+    { projectId: PROJECT_ID, issueId: issue.node_id }
+  );
+  const name = status?.name.toLowerCase();
+  const option = project.field.options.find((candidate) => candidate.name.toLowerCase() === name);
+  if (!option) {
+    core.info(`No board status named ${status?.name}: skipping.`);
+    return;
+  }
+  await setStatus(github, { id: issue.node_id, projectItems }, option.id);
+}
+
+async function syncIssue({ github, context: { payload, repo }, core }) {
   const { action, changes, issue } = payload;
   if (action === 'closed') {
     return;
@@ -171,6 +191,9 @@ async function syncIssue({ github, context: { payload }, core }) {
   if (action === 'transferred' && changes.new_repository.private) {
     core.info('Transferred to a private repo: skipping.');
     return;
+  }
+  if (action === 'status_changed') {
+    return syncIssueStatus({ github, repo, issue, core });
   }
   await addToProject(github, (action === 'transferred' ? changes.new_issue : payload.issue).node_id);
 }
