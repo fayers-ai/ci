@@ -6,3 +6,7 @@ paths:
   .github/workflows/*.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined'
+  # shortcut: actionlint 1.7.12 lacks the issues status_changed activity type, drop this when a release adds it
+  .github/workflows/project-automation.yml:
+    ignore:
+      - 'invalid activity type "status_changed" for "issues" Webhook event'
