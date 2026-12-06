@@ -69,5 +69,5 @@ Rules for agents that change this repo are in `AGENTS.md`.
 
 ## Upgrade smoke
 
-- Callers run `upgrade-smoke.yml` with `workflow_call`. It checks that the latest releases upgrade to the PR head, on Ubuntu, and on macOS only in a merge group that holds the release PR or on a PR that changes the caller's `macos-test:` line or the header line of one of those recipes. A change to only a recipe's body does not run macOS. Set input `repo` to an `id` or `package` in `.github/repos.json`. Set input `macos-test` to the just recipes to run on macOS first, such as `test test-ts`.
+- Callers run `upgrade-smoke.yml` with `workflow_call`. It checks that the latest releases upgrade to the PR head, on Ubuntu, and on macOS in every merge group or on a PR that changes the caller's `macos-test:` line or the header line of one of those recipes. A change to only a recipe's body does not run macOS. Set input `repo` to an `id` or `package` in `.github/repos.json`. Set input `macos-test` to the just recipes to run on macOS first, such as `test test-ts`.
 - The calling repo's justfile must have `upgrade-seed` and `upgrade-smoke` recipes. A recipe that needs `sudo` fails.

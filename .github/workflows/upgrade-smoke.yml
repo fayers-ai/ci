@@ -233,7 +233,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: check
-        name: Find a release commit in the merge group, or a PR change to the macOS tests
+        name: Run in every merge group, or on a PR change to the macOS tests
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
@@ -242,7 +242,6 @@ jobs:
         run: |
           changed() {
             if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-              git log --format=%s "$BASE_SHA..$HEAD_SHA" | grep -q '^chore(main): release'
               return
             fi
             CALLER="${WORKFLOW_REF#*/*/}"
