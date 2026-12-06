@@ -65,7 +65,7 @@ jobs:
           done
 
       - if: runner.os != 'macOS' || inputs.macos-test == ''
-        uses: astral-sh/setup-uv@v10.4.1
+        uses: astral-sh/setup-uv@v10.4.2
       - if: runner.os != 'macOS' || inputs.macos-test == ''
         uses: fayers-ai/ci/.github/actions/setup-just@main
       - uses: actions/setup-node@v7

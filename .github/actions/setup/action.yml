@@ -3,7 +3,7 @@ description: Install uv, just, Node and pnpm, then install the locked dependenci
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@v10.4.1
+    - uses: astral-sh/setup-uv@v10.4.2
       with:
         enable-cache: true
     - uses: fayers-ai/ci/.github/actions/setup-just@main

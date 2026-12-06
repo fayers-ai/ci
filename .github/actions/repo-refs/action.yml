@@ -25,7 +25,7 @@ runs:
       env:
         REPO: ${{ github.event.repository.name }}
     - if: steps.paths.outputs.dir != ''
-      uses: astral-sh/setup-uv@v10.4.1
+      uses: astral-sh/setup-uv@v10.4.2
     - name: Check uv.lock is up to date
       if: steps.paths.outputs.dir != ''
       shell: bash
