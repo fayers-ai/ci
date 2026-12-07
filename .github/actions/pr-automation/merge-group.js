@@ -1,9 +1,11 @@
 const { setUnblocked, isBlockedLabel, UNBLOCKED_CONTEXT } = require('../blocked/blocked.js');
+const { TIERS } = require('./tiers.js');
+const { ENABLE_AUTO_MERGE } = require('./auto-merge.js');
 
 const PR_ONLY_CHECKS = ['pr-template-check', 'check-dependencies', 'codeowner-review'];
 const UP_TO_DATE_CONTEXT = 'up-to-date';
 const QUEUE_REF = /^refs\/heads\/gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]+$/;
-const GET_QUEUE_STATE = 'query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id isInMergeQueue autoMergeRequest { enabledAt } labels(first: 100) { nodes { name } } } } }';
+const GET_QUEUE_STATE = 'query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id headRefOid isInMergeQueue autoMergeRequest { enabledAt } labels(first: 100) { nodes { name } } } } }';
 
 const isPrOnly = (context) => PR_ONLY_CHECKS.some((name) => context === name || context.endsWith(` / ${name}`));
 
@@ -41,14 +43,17 @@ async function passMergeGroup({ github, context, core }) {
   core.info(`Copied the PR-only checks of PR #${number} to merge group ${sha}`);
 }
 
-/** Removes the PR from the merge queue, and with disableAutoMerge turns off auto-merge while it waits to enter it. Without a label, it acts only when the PR has a blocked label. */
-async function dequeue(github, core, { owner, repo, issue_number: number }, label, disableAutoMerge = false) {
+/** Removes the PR from the merge queue, and with disableAutoMerge turns off auto-merge while it waits to enter it. Without a label, it acts only when the PR has a blocked label. With requeue it turns auto-merge back on after removing an unblocked PR, so the PR queues again under fresh checks. */
+async function dequeue(github, core, { owner, repo, issue_number: number }, label, disableAutoMerge = false, requeue = false) {
   const { repository: { pullRequest: pr } } = await github.graphql(GET_QUEUE_STATE, { owner, repo, number });
   const blocker = label ?? pr?.labels.nodes.map(({ name }) => name).find(isBlockedLabel);
   if (!pr || !blocker) return;
   if (pr.isInMergeQueue) {
     await github.graphql('mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }', { id: pr.id });
-    core.info(`Removed PR #${number} from the merge queue: it has the ${blocker} label`);
+    core.info(`Removed PR #${number} from the merge queue for its ${blocker} label`);
+    if (requeue && pr.autoMergeRequest && !pr.labels.nodes.some(({ name }) => isBlockedLabel(name))) {
+      await github.graphql(ENABLE_AUTO_MERGE, { id: pr.id, head: pr.headRefOid }).catch((error) => core.warning(`Could not turn auto-merge back on for PR #${number}: ${error.message}`));
+    }
   } else if (disableAutoMerge && pr.autoMergeRequest) {
     await github.graphql('mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }', { id: pr.id });
     core.info(`Turned off auto-merge for PR #${number}: it has the ${blocker} label`);
@@ -57,7 +62,8 @@ async function dequeue(github, core, { owner, repo, issue_number: number }, labe
 
 async function dequeueBlocked({ github, context, core }) {
   const { pull_request: pr, issue, action, label } = context.payload;
-  await dequeue(github, core, { ...context.repo, issue_number: (pr ?? issue).number }, undefined, action === 'labeled' && isBlockedLabel(label?.name ?? ''));
+  const tierChange = ['labeled', 'unlabeled'].includes(action) && Object.hasOwn(TIERS, label?.name ?? '');
+  await dequeue(github, core, { ...context.repo, issue_number: (pr ?? issue).number }, tierChange ? label.name : undefined, action === 'labeled' && isBlockedLabel(label?.name ?? ''), tierChange);
 }
 
 module.exports = { passMergeGroup, dequeueBlocked, dequeue };
