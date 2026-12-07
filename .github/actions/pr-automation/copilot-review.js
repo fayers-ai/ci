@@ -1,6 +1,6 @@
 const { findPullRequest } = require('./sync-project-status.js');
 const { COPILOT_REVIEWER } = require('../../scripts/constants.js');
-const { ownerLogin } = require('./tiers.js');
+const { ownerLogin, TIERS } = require('./tiers.js');
 
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
 const AGENT_TIER_LABEL = 'review:agent';
@@ -29,12 +29,11 @@ const isCopilotEvent = ({ event, requested_reviewer, user }) => (['review_reques
 const isContributorPr = (context, pr) => pr.user.type !== 'Bot' && pr.user.login.toLowerCase() !== ownerLogin(context.repo);
 const approves = (review) => review.state === 'APPROVED' || APPROVAL_RECOMMENDED.test(review.body);
 
+const copilotEvents = async (github, context, pr) =>
+  (await github.paginate(github.rest.issues.listEventsForTimeline, { ...context.repo, issue_number: pr.number, per_page: 100 })).filter(isCopilotEvent);
+
 async function copilotRequested(github, context, pr) {
-  if (pr.requested_reviewers?.some(isCopilot)) {
-    return true;
-  }
-  const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...context.repo, issue_number: pr.number, per_page: 100 });
-  return events.findLast(isCopilotEvent)?.event === 'review_requested';
+  return pr.requested_reviewers?.some(isCopilot) || (await copilotEvents(github, context, pr)).at(-1)?.event === 'review_requested';
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -161,20 +160,27 @@ async function copilotWaitOver({ github, context, pr, status }) {
   return reviews.some(isCopilotReview) && !(await copilotRequested(github, context, pr));
 }
 
-/** Whether the PR event asks for a Copilot review: a PR marked ready, or opened as ready, without the review:agent label. */
-function wantsReview({ action, pull_request: pr }) {
-  const ready = action === 'ready_for_review' || (action === 'opened' && !pr.draft);
+const hasHumanTier = (pr) => pr.labels.some(({ name }) => TIERS[name]?.human);
+const movedToHumanTier = ({ action, label, pull_request: pr }) => !pr.draft && ((action === 'labeled' && TIERS[label?.name]?.human) || (action === 'unlabeled' && label?.name === AGENT_TIER_LABEL && hasHumanTier(pr)));
+
+/** Whether the PR event asks for a Copilot review: a PR marked ready, opened as ready, or moved to a human tier while ready, without the review:agent label. */
+function wantsReview(payload) {
+  const { action, pull_request: pr } = payload;
+  const ready = action === 'ready_for_review' || (action === 'opened' && !pr.draft) || movedToHumanTier(payload);
   return ready && !hasAgentLabel(pr);
 }
 
+async function copilotSeen(github, context, pr) {
+  return pr.requested_reviewers?.some(isCopilot) || (await copilotEvents(github, context, pr)).length > 0;
+}
+
 async function requestReview({ github, context, core }) {
-  const { action, pull_request } = context.payload;
   if (!wantsReview(context.payload)) {
     return;
   }
   try {
-    const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: pull_request.number });
-    if (!wantsReview({ action, pull_request: pr })) {
+    const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: context.payload.pull_request.number });
+    if (!wantsReview({ ...context.payload, pull_request: pr }) || (movedToHumanTier(context.payload) && (await copilotSeen(github, context, pr)))) {
       return;
     }
     await github.request('POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review', { ...context.repo, pull_number: pr.number });

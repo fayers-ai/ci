@@ -76,7 +76,7 @@ test('holds the review check pending before polling', async () => {
   assert.deepEqual(calls, [['abc', 'codeowner-review', 'pending'], 'poll']);
 });
 
-function requestFixture(action, { draft = false, labels = [], liveLabels = labels, error } = {}) {
+function requestFixture(action, { draft = false, labels = [], liveLabels = labels, error, label, events = [] } = {}) {
   const calls = [];
   const warnings = [];
   const github = {
@@ -86,10 +86,11 @@ function requestFixture(action, { draft = false, labels = [], liveLabels = label
       }
       calls.push([route, params.pull_number]);
     },
-    rest: { pulls: { get: async () => ({ data: { ...pull_request, labels: liveLabels.map((name) => ({ name })) } }) } },
+    paginate: async () => events,
+    rest: { issues: { listEventsForTimeline: 'timeline' }, pulls: { get: async () => ({ data: { ...pull_request, labels: liveLabels.map((name) => ({ name })) } }) } },
   };
   const pull_request = { number: 7, draft, labels: labels.map((name) => ({ name })) };
-  const context = { repo: { owner: 'owner', repo: 'r' }, payload: { action, pull_request } };
+  const context = { repo: { owner: 'owner', repo: 'r' }, payload: { action, pull_request, label: label && { name: label } } };
   const core = { warning: (message) => warnings.push(message) };
   return { run: () => requestReview({ github, context, core }), calls, warnings };
 }
@@ -103,6 +104,13 @@ for (const [name, action, options, expected] of [
   ['skips a ready PR with the review:agent label', 'ready_for_review', { labels: ['review:agent'] }, []],
   ['skips a PR labelled review:agent after the event', 'opened', { liveLabels: ['review:agent'] }, []],
   ['skips other actions', 'synchronize', {}, []],
+  ['requests a review when a ready PR moves to a human tier', 'labeled', { label: 'review:human', labels: ['review:human'] }, [REQUEST]],
+  ['skips a draft PR that moves to a human tier', 'labeled', { label: 'review:human', draft: true }, []],
+  ['skips a PR labelled with a non-tier label', 'labeled', { label: 'bug' }, []],
+  ['skips a PR that moves to a human tier but keeps review:agent', 'labeled', { label: 'review:other-human', labels: ['review:agent', 'review:other-human'] }, []],
+  ['requests a review when review:agent leaves a ready PR with a human tier', 'unlabeled', { label: 'review:agent', labels: ['review:human'] }, [REQUEST]],
+  ['skips a PR that already had a Copilot review request', 'labeled', { label: 'review:human', events: [{ event: 'review_requested', requested_reviewer: { login: 'Copilot' } }] }, []],
+  ['skips a PR that Copilot already reviewed', 'labeled', { label: 'review:human', events: [{ event: 'reviewed', user: { login: 'Copilot' } }] }, []],
 ]) {
   test(name, async () => {
     const fixture = requestFixture(action, options);
