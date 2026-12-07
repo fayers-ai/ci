@@ -113,7 +113,7 @@ test('a closed PR loses every bot-managed state label it has', async () => {
   const changes = [];
   const github = { rest: { issues: { removeLabel: () => assert.fail('removal must use the token client') } } };
   const removeClient = { rest: { issues: { removeLabel: async (args) => changes.push([args.issue_number, args.name]) } } };
-  const names = ['blocked:checks', 'blocked:conflicts', 'blocked:changes-requested', 'pending:approval', 'area:ci', 'breaking', 'review:owner', 'blocked'];
+  const names = ['blocked:checks', 'blocked:conflicts', 'blocked:changes-requested', 'pending:approval', 'area:ci', 'breaking', 'review:human', 'blocked'];
   const context = { repo: { owner: 'o', repo: 'r' }, payload: { pull_request: { number: 7, labels: names.map((name) => ({ name })) } } };
   await clearStateLabels({ github, removeClient, context, core: { warning() {} } });
   assert.deepEqual(changes, names.slice(0, 4).map((name) => [7, name]));
