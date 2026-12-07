@@ -55,7 +55,7 @@ async function dequeue(github, core, { owner, repo, issue_number: number }, labe
   if (pr.isInMergeQueue) {
     await github.graphql('mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }', { id: pr.id });
     core.info(`Removed PR #${number} from the merge queue for its ${blocker} label`);
-    if (requeue && pr.autoMergeRequest && !pr.labels.nodes.some(({ name }) => isBlockedLabel(name))) {
+    if (requeue && !pr.labels.nodes.some(({ name }) => isBlockedLabel(name))) {
       await github.graphql(ENABLE_AUTO_MERGE, { id: pr.id, head: pr.headRefOid }).catch((error) => core.warning(`Could not turn auto-merge back on for PR #${number}: ${error.message}`));
     }
   } else if (disableAutoMerge && pr.autoMergeRequest) {

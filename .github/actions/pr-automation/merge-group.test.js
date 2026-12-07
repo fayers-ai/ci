@@ -76,7 +76,6 @@ test('any PR event removes a PR with a live blocked label from the merge queue, 
 });
 
 test('adding or removing a review tier label takes a queued PR out of the merge queue and turns auto-merge back on unless it is blocked, so it queues again under the current tier', async () => {
-  const autoMerge = { enabledAt: '2026-12-07T00:00:00Z' };
   const requeued = [['dequeuePullRequest', 'PR_1'], ['enablePullRequestAutoMerge', 'PR_1', 'sha1']];
   for (const [action, name, isInMergeQueue, expected, labels = ['review:agent']] of [
     ['labeled', 'review:other-human', true, requeued],
@@ -87,13 +86,12 @@ test('adding or removing a review tier label takes a queued PR out of the merge 
   ]) {
     const calls = [];
     const context = { repo: { owner: 'o', repo: 'r' }, payload: { action, label: { name }, pull_request: { number: 1 } } };
-    await dequeueBlocked({ github: queueClient(isInMergeQueue, calls, { labels, autoMergeRequest: autoMerge }), context, core: { info: () => {} } });
+    await dequeueBlocked({ github: queueClient(isInMergeQueue, calls, { labels }), context, core: { info: () => {} } });
     assert.deepEqual(calls.slice(1), expected, `${action} ${name}`);
   }
 });
 
 test('a review tier label event from before the PR entered the merge queue leaves it queued, and a later one still requeues it', async () => {
-  const autoMerge = { enabledAt: '2026-12-07T00:00:00Z' };
   const mergeQueueEntry = { enqueuedAt: '2026-12-07T18:57:54Z' };
   for (const [eventAt, expected] of [
     ['2026-12-07T18:53:53Z', []],
@@ -101,7 +99,7 @@ test('a review tier label event from before the PR entered the merge queue leave
   ]) {
     const calls = [];
     const context = { repo: { owner: 'o', repo: 'r' }, payload: { action: 'labeled', label: { name: 'review:agent' }, event_at: eventAt, pull_request: { number: 1 } } };
-    await dequeueBlocked({ github: queueClient(true, calls, { labels: ['review:agent'], autoMergeRequest: autoMerge, mergeQueueEntry }), context, core: { info: () => {} } });
+    await dequeueBlocked({ github: queueClient(true, calls, { labels: ['review:agent'], mergeQueueEntry }), context, core: { info: () => {} } });
     assert.deepEqual(calls.slice(1), expected, eventAt);
   }
 });
