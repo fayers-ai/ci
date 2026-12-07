@@ -319,11 +319,26 @@ runs:
 
     - name: Label PR by area
       if: inputs.event-name == 'pull_request'
-      uses: actions/labeler@v7
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PR_NUMBER: ${{ inputs.pr-number }}
       with:
-        repo-token: ${{ inputs.github-token }}
-        pr-number: ${{ inputs.pr-number }}
-        sync-labels: true
+        retries: 3
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const { labelArea } = require(`${process.env.ACTION_PATH}/label-pr.js`)
+          const target = { ...context.repo, issue_number: Number(process.env.PR_NUMBER) }
+          let yaml
+          try {
+            yaml = (await github.rest.repos.getContent({ ...context.repo, path: '.github/labeler.yml', mediaType: { format: 'raw' } })).data
+          } catch (error) {
+            if (error.status === 404) return
+            throw error
+          }
+          const config = JSON.parse((await exec.getExecOutput('yq', ['-o=json', '.'], { input: Buffer.from(yaml), silent: true })).stdout)
+          const labels = (await github.paginate(github.rest.issues.listLabelsOnIssue, { ...target, per_page: 100 })).map(({ name }) => name)
+          await labelArea({ github, core, target, labels, config })
 
     - name: Delete the branch of a PR closed unmerged
       if: ${{ !cancelled() && inputs.automation-token != '' && inputs.event-name == 'pull_request' && inputs.event-action == 'closed' }}

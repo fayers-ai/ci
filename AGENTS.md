@@ -74,6 +74,7 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 - With an empty automation token, `pr-automation` skips the steps that call the API with it, and the label steps remove labels with the github token. Its last step then fails the job with an error annotation.
 - When a PR closes, merged or not, automation removes `blocked:checks`, `blocked:conflicts`, `blocked:changes-requested` and `pending:approval`.
 - `delete-branch.js` deletes the head branch of a PR closed unmerged with the automation token, on the live closed event and its closed-sweep replay. It keeps the branches `keepsBranch` lists, a fork's branch and a branch another open PR uses as its base or head.
+- `pr-automation` adds the area labels of `.github/labeler.yml` that match the PR's changed files one at a time, and removes a stale one only when automation added it. It reads the actions/labeler format, but only `changed-files` checks, bare or under `any` and `all`, with `*`, `**`, `?` and `!` globs. It ignores `head-branch` and `base-branch`, and treats brace and class globs as literal text.
 - Except for state labels on a closed PR, automation removes a label only when the last `labeled` event for it came from automation. GitHub records no event when someone re-adds a label that is already there.
 - Review submissions and dismissals re-run labelling only in repos with a `PR review` relay caller. This repo calls it from `pr-review-relay.yml`.
 

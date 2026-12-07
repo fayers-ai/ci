@@ -74,6 +74,53 @@ async function syncLabel({ github, removeClient = github, core, target, names, l
   }
 }
 
+const globRegex = (glob) => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*\*|\*|\?/g, (m) => ({ '**/': '(.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' })[m])}$`);
+const globMatch = (glob, file) => (glob.startsWith('!') ? !globRegex(glob.slice(1)).test(file) : globRegex(glob).test(file));
+const FILE_CHECKS = {
+  'any-glob-to-any-file': (globs, files) => files.some((f) => globs.some((g) => globMatch(g, f))),
+  'any-glob-to-all-files': (globs, files) => files.every((f) => globs.some((g) => globMatch(g, f))),
+  'all-globs-to-any-file': (globs, files) => files.some((f) => globs.every((g) => globMatch(g, f))),
+  'all-globs-to-all-files': (globs, files) => files.every((f) => globs.every((g) => globMatch(g, f))),
+};
+const fileChecks = (config, files) =>
+  [config['changed-files'] ?? []].flat().flatMap((entry) => Object.entries(entry).map(([kind, globs]) => FILE_CHECKS[kind]?.([globs].flat(), files) ?? false));
+const BLOCK_CHECKS = {
+  any: (configs, files) => configs.some((c) => fileChecks(c, files).some(Boolean)),
+  all: (configs, files) => configs.length > 0 && files.length > 0 && configs.every((c) => {
+      const checks = fileChecks(c, files);
+      return checks.length > 0 && checks.every(Boolean);
+    }),
+};
+
+/** Whether a PR's changed files match one actions/labeler label config, in the subset that AGENTS.md lists. */
+function matchesLabel(configs, files) {
+  const blocks = [];
+  for (const [key, value] of [configs].flat().flatMap((item) => Object.entries(item ?? {}))) {
+    if (BLOCK_CHECKS[key]) {
+      if (Array.isArray(value)) blocks.push([key, [...value]]);
+    } else if (key === 'changed-files') {
+      const any = blocks.find(([k]) => k === 'any');
+      if (any) any[1].push({ [key]: value });
+      else blocks.push(['any', [{ [key]: value }]]);
+    }
+  }
+  return blocks.length > 0 && blocks.every(([key, value]) => BLOCK_CHECKS[key](value, files));
+}
+
+/** Adds matching area labels and removes stale bot-added ones one by one, never replacing the whole label set. */
+async function labelArea({ github, core, target, labels, config }) {
+  const files = (await github.paginate(github.rest.pulls.listFiles, { owner: target.owner, repo: target.repo, pull_number: target.issue_number, per_page: 100 })).map(({ filename }) => filename);
+  const add = [];
+  for (const [name, configs] of Object.entries(config ?? {})) {
+    if (matchesLabel(configs, files)) {
+      if (!labels.includes(name)) add.push(name);
+    } else if (labels.includes(name) && (await labelledByBot(github, target, name))) {
+      await removeLabel(github, core, target, name);
+    }
+  }
+  if (add.length) await addLabels(github, core, target, add);
+}
+
 async function label({ github, context, core }) {
   const pr = context.payload.pull_request;
   if (!hasBreakingChange(pr.title, pr.body)) {
@@ -93,4 +140,4 @@ async function labelBlocked({ github, removeClient = github, context, core }) {
   await syncUnblocked({ github, repo: context.repo, number: pr.number });
 }
 
-module.exports = { isRenovate, hasBreakingChange, label, labelBlocked, ensureLabel, addLabels, removeLabel, labelledByBot, blockedLabel, syncLabel, BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, PENDING_APPROVAL_LABEL };
+module.exports = { isRenovate, labelArea, matchesLabel, hasBreakingChange, label, labelBlocked, ensureLabel, addLabels, removeLabel, labelledByBot, blockedLabel, syncLabel, BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, PENDING_APPROVAL_LABEL };
