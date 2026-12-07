@@ -67,7 +67,7 @@ test('credits each changelog line with its PR author, skipping bots and the revi
   });
   await thank({ github, core: fakeCore(), owner: 'o', repo: 'r' });
   const [line489, line490, line491] = github.calls.updatePull[0].body.split('\n');
-  assert.match(line489, / by @alice$/);
+  assert.match(line489, / by \[alice\]\(https:\/\/github\.com\/alice\)$/);
   assert.doesNotMatch(line490, / by @/);
   assert.doesNotMatch(line491, / by @/);
 });
@@ -82,6 +82,13 @@ test('rewrites release-please issues links to pull links for PR numbers it looke
   const updated = github.calls.updatePull[0].body;
   assert.match(updated, /\/pull\/489/);
   assert.doesNotMatch(updated, /\/issues\/489/);
+});
+
+test('removes the @-mention from an existing credit on a pull link', async () => {
+  const body = changelogLine(489, 'update x').replace('/issues/', '/pull/') + ' by @alice';
+  const github = fakeGithub({ pr: { number: 9, body }, commits: { a: [merged(human('alice'), 489)] } });
+  await thank({ github, core: fakeCore(), owner: 'o', repo: 'r' });
+  assert.match(github.calls.updatePull[0].body, / by \[alice\]\(https:\/\/github\.com\/alice\)$/);
 });
 
 test('stays idempotent: running the script again on its own output makes no further change', async () => {
@@ -112,7 +119,7 @@ test('looks up the credits 8 commits at a time and writes the PR body once', asy
   await thank({ github, core: fakeCore(), owner: 'o', repo: 'r' });
   assert.equal(github.calls.maxInFlight, 8);
   assert.equal(github.calls.updatePull.length, 1);
-  assert.match(github.calls.updatePull[0].body, /change 20 .* by @alice$/);
+  assert.match(github.calls.updatePull[0].body, /change 20 .* by \[alice\]\(https:\/\/github\.com\/alice\)$/);
 });
 
 test('commits the grouped newest changelog version to the release branch, once', async () => {

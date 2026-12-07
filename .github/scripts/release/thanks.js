@@ -2,9 +2,9 @@ const { groupByScope, groupNewestVersion } = require('./scopes.js');
 const { RELEASE_BRANCH } = require('../constants.js');
 const { ownerLogin } = require('../../actions/pr-automation/tiers.js');
 const MARKER = '<!-- thanks -->';
-const PR_LINK = /\(\[#(\d+)\]\(([^)]+?)\/issues\/\1\)\)/;
+const PR_LINK = /\(\[#(\d+)\]\(([^)]+?)\/(?:issues|pull)\/\1\)\)/;
 const CHANGELOG = 'CHANGELOG.md';
-const CREDIT = / by @[\w-]+$/;
+const CREDIT = / by (?:@[\w-]+|\[[\w-]+\]\(https:\/\/github\.com\/[\w-]+\))$/;
 const LOOKUP_BATCH = 8;
 
 function isBot(user) {
@@ -48,7 +48,7 @@ function annotate(body, credits) {
       const login = credits.get(Number(number));
       const linked = line.replace(full, `([#${number}](${base}/pull/${number}))`);
       const stripped = linked.replace(CREDIT, '');
-      return login ? `${stripped} by @${login}` : stripped;
+      return login ? `${stripped} by [${login}](https://github.com/${login})` : stripped;
     })
     .join('\n');
 }
