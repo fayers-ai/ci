@@ -1,6 +1,6 @@
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('./sync-project-status.js');
 const { copilotHold, isCopilotReview, copilotWaitAnswered } = require('./copilot-review.js');
-const { syncLabel, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
+const { syncLabel, labelledByBot, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
 const { apps } = require('../../repos.json');
@@ -156,25 +156,21 @@ async function approvalHolds({ github, context, pr }, since) {
 /** Whether the PR diff at the head kept the diff at the reviewed commit, as a push must for `diffKept`. */
 const reviewHolds = ({ github, context, pr }, review) => review.commit_id === pr.head.sha || diffKept(github, context, pr, [{ before: review.commit_id, after: pr.head.sha }]);
 
-/** Whether the repo owner's latest approval still holds: an approval comment on their own PR, or an approving latest review on another author's PR. */
-async function ownerApproved({ github, context, pr, comments, reviews }) {
-  if (!isOwnerPr(context, pr)) {
-    const review = latestReviews(await reviews()).get(ownerLogin(context.repo));
-    return review?.state === 'APPROVED' && reviewHolds({ github, context, pr }, review);
-  }
-  const approval = (await comments()).findLast((comment) => comment.user.login.toLowerCase() === ownerLogin(context.repo) && isOwnerApproval(comment));
-  return Boolean(approval) && approvalHolds({ github, context, pr }, approval.created_at);
+/** Whether the repo owner's latest review approves and still holds. */
+async function ownerReviewHolds({ github, context, pr, reviews }) {
+  const review = latestReviews(await reviews()).get(ownerLogin(context.repo));
+  return review?.state === 'APPROVED' && reviewHolds({ github, context, pr }, review);
 }
 
-/** Whether a collaborator with write access, other than the author and the repo owner, approved by review or comment. */
-async function otherApproved({ github, context, pr, comments, reviews }) {
-  const excluded = [pr.user.login.toLowerCase(), ownerLogin(context.repo)];
+/** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds. The repo owner's comment counts only on their own PR, and every other approver needs write access. */
+async function approved({ github, context, pr, comments, reviews }, excluded) {
+  const owner = ownerLogin(context.repo);
   const approvals = [...latestReviews(await reviews()).values()].filter(({ state }) => state === 'APPROVED').map((review) => [review.user.login.toLowerCase(), () => reviewHolds({ github, context, pr }, review)]);
-  approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr }, created_at)]));
+  approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr }, created_at)]).filter(([login]) => login !== owner || isOwnerPr(context, pr)));
   for (const [username, holds] of approvals.filter(([login]) => !excluded.includes(login))) {
     try {
-      const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username });
-      if (WRITE_PERMISSIONS.includes(data.permission) && (await holds())) return true;
+      const permitted = username === owner || WRITE_PERMISSIONS.includes((await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username })).data.permission);
+      if (permitted && (await holds())) return true;
     } catch (error) {
       if (error.status !== 404) throw error;
     }
@@ -190,25 +186,26 @@ async function copilotApprovedOwnerPr({ github, context, pr }) {
   return latest?.state === 'APPROVED' && latest.commit_id === pr.head.sha;
 }
 
-/** The tier labels on the PR, where one the repo owner did not add last counts as review:non-owner, except review:agent on the owner's PR that Copilot approved, or a label the repo owner's still-holding approving review came after. A Copilot-approved owner PR without a tier label gets review:agent. */
-async function ownerTierLabels({ github, context, core, pr, reviews, ownerApproval }) {
+/** The tier labels on the PR. review:agent counts as review:other-human unless the repo owner added it last, the owner's still-holding approving review came after it, or Copilot approved the owner's PR, and automation then adds review:other-human. A Copilot-approved owner PR without a tier label gets review:agent. */
+async function ownerTierLabels({ github, context, core, pr, reviews }) {
   const names = (pr.labels ?? []).map(({ name }) => name);
-  const agent = TIERS['review:agent'].label;
+  const target = { ...context.repo, issue_number: pr.number };
+  const [agent, otherHuman] = [TIERS['review:agent'].label, TIERS['review:other-human'].label];
   if (!names.some((name) => Object.hasOwn(TIERS, name))) {
     if (!(await copilotApprovedOwnerPr({ github, context, pr }))) return names;
-    await syncLabel({ github, core, target: { ...context.repo, issue_number: pr.number }, names, label: agent, active: true });
+    await syncLabel({ github, core, target, names, label: agent, active: true });
     return [...names, agent.name];
   }
+  if (!names.includes(agent.name)) return names;
   const events = await github.paginate(github.rest.issues.listEvents, { ...context.repo, issue_number: pr.number, per_page: 100 });
-  const lastLabeled = (name) => events.findLast((event) => event.event === 'labeled' && event.label.name === name);
-  const addedByOwner = (name) => lastLabeled(name)?.actor?.login.toLowerCase() === ownerLogin(context.repo);
-  const copilotAgent = names.includes(agent.name) && !addedByOwner(agent.name) && (await copilotApprovedOwnerPr({ github, context, pr }));
-  const approvedAfter = async (name) => {
-    const review = latestReviews(await reviews()).get(ownerLogin(context.repo));
-    return review?.state === 'APPROVED' && Date.parse(review.submitted_at) > Date.parse(lastLabeled(name)?.created_at) && ownerApproval();
-  };
-  const owned = async (name) => !Object.hasOwn(TIERS, name) || addedByOwner(name) || (copilotAgent && name === agent.name) || (await approvedAfter(name));
-  return Promise.all(names.map(async (name) => ((await owned(name)) ? name : 'review:non-owner')));
+  const labeled = events.findLast((event) => event.event === 'labeled' && event.label.name === agent.name);
+  const ownerReview = latestReviews(await reviews()).get(ownerLogin(context.repo));
+  const owned = labeled?.actor?.login.toLowerCase() === ownerLogin(context.repo)
+    || (ownerReview?.state === 'APPROVED' && Date.parse(ownerReview.submitted_at) > Date.parse(labeled?.created_at) && (await ownerReviewHolds({ github, context, pr, reviews })))
+    || (await copilotApprovedOwnerPr({ github, context, pr }));
+  const removed = owned && names.includes(otherHuman.name) && (await labelledByBot(github, target, otherHuman.name));
+  await syncLabel({ github, core, target, names, label: otherHuman, active: !owned });
+  return removed ? names.filter((name) => name !== otherHuman.name) : [...new Set([...names, ...(owned ? [] : [otherHuman.name])])];
 }
 
 /** Returns [state, description, owners to ask, logins that reviewed]: the review owners when the tier requests them, and the repo owner when the tier needs their approval on another author's PR. The repo owner did not review unless they requested changes or their approval still holds. */
@@ -219,21 +216,21 @@ async function evaluate({ github, context, core, pr }) {
   let loadedComments, loadedReviews;
   const comments = () => (loadedComments ??= github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pr.number, per_page: 100 }));
   const reviews = async () => (loadedReviews ??= (await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 })).filter((review) => !isCopilotReview(review)));
-  let ownerResult;
-  const approvals = { owner: () => (ownerResult ??= ownerApproved({ github, context, pr, comments, reviews })), other: () => otherApproved({ github, context, pr, comments, reviews }) };
-  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews, ownerApproval: approvals.owner }), approvals, !isOwnerPr(context, pr));
-  if (tier?.assignOwner) await assignOwner({ github, context, core, pr });
+  const ownerPr = isOwnerPr(context, pr);
+  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews }), (needed) => approved({ github, context, pr, comments, reviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()]), ownerPr);
+  const selfApproves = Boolean(tier?.ownerSelf) && ownerPr;
+  if (selfApproves) await assignOwner({ github, context, core, pr });
   const repoOwner = ownerLogin(context.repo);
-  const askOwner = Boolean(tier?.owner) && !isOwnerPr(context, pr);
+  const askOwner = Boolean(tier?.human) && !ownerPr;
   const reviewed = async () => {
     const logins = new Set((await reviews()).map(({ user }) => user.login.toLowerCase()));
     const ownerReview = latestReviews(await reviews()).get(repoOwner);
-    if (askOwner && ownerReview?.state !== 'CHANGES_REQUESTED' && !(await approvals.owner())) logins.delete(repoOwner);
+    if (askOwner && ownerReview?.state !== 'CHANGES_REQUESTED' && !(await ownerReviewHolds({ github, context, pr, reviews }))) logins.delete(repoOwner);
     return logins;
   };
-  if (!tier?.requestOwners) {
-    await unrequestOwners({ github, context, pr, keep: askOwner ? [repoOwner] : [] });
-    return [state, description, askOwner ? [repoOwner] : [], askOwner ? await reviewed() : undefined];
+  if (!tier?.human || selfApproves) {
+    await unrequestOwners({ github, context, pr, keep: [] });
+    return [state, description, [], undefined];
   }
   const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
   const extraRules = parseCodeOwners(process.env.REVIEW_OWNERS ?? '', repoOwner);
@@ -317,9 +314,17 @@ async function gate({ github, context, core, delay }) {
     throw error;
   }
   const [state, description] = result;
-  await syncPendingLabel({ github, context, core, pr, state, description });
+  if (await syncPendingLabel({ github, context, core, pr, state, description })) {
+    await syncRequests({ github, context, pr, state, owners: result[2], reviewed: result[3] });
+  }
+}
+
+/** Asks the owners while the status is pending, and drops the requests of owners who have not reviewed once it passes. */
+async function syncRequests({ github, context, pr, state, owners, reviewed }) {
   if (state === 'pending') {
-    await requestOwners({ github, context, pr, owners: result[2], reviewed: result[3] });
+    await requestOwners({ github, context, pr, owners, reviewed });
+  } else if (state === 'success' && reviewed) {
+    await unrequestOwners({ github, context, pr, keep: [...reviewed] });
   }
 }
 
@@ -356,8 +361,8 @@ async function recover({ github, context, core }) {
       const status = statuses.find(({ context }) => context === STATUS_CONTEXT);
       if (await copilotWaitAnswered({ github, context, pr, status })) {
         const [state, description, owners, reviewed] = await setReviewStatus({ github, context, core, pr });
-        if ((await syncPendingLabel({ github, context, core, pr, state, description })) && state === 'pending') {
-          await requestOwners({ github, context, pr, owners, reviewed });
+        if (await syncPendingLabel({ github, context, core, pr, state, description })) {
+          await syncRequests({ github, context, pr, state, owners, reviewed });
         }
       }
     } catch (error) {
