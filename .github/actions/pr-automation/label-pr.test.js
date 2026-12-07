@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { hasBreakingChange, labelBlocked } = require('./label-pr.js');
+const { hasBreakingChange, labelBlocked, labelArea, matchesLabel } = require('./label-pr.js');
 
 test('bang before colon marks breaking regardless of body', () => {
   assert.equal(hasBreakingChange('feat!: drop old api', ''), true);
@@ -157,4 +157,61 @@ test('a failed label update warns and still adds the label', async () => {
   await labelBlocked({ github, context, core });
   assert.equal(calls.some(([kind, message]) => kind === 'warning' && message.includes('Failed to update label')), true);
   assert.deepEqual(calls.at(-1), ['addLabels', ['blocked:changes-requested']]);
+});
+
+const AREAS = {
+  ci: [{ 'changed-files': [{ 'any-glob-to-any-file': '.github/**' }] }],
+  tests: [{ 'changed-files': [{ 'any-glob-to-any-file': ['tests/**'] }] }],
+  rules: [{ all: [{ 'changed-files': [{ 'any-glob-to-any-file': ['src/**'] }, { 'all-globs-to-all-files': '!src/prompts/**' }] }] }],
+};
+
+async function runArea({ files, labels, botLabelled = [] }) {
+  const calls = [];
+  const github = {
+    paginate: async (method, params) => (await method(params)).data,
+    rest: {
+      pulls: { listFiles: async () => ({ data: files.map((filename) => ({ filename })) }) },
+      issues: {
+        addLabels: async ({ labels }) => calls.push(['add', ...labels]),
+        removeLabel: async ({ name }) => calls.push(['remove', name]),
+        listEvents: async () => ({ data: botLabelled.map((name) => ({ event: 'labeled', label: { name }, actor: { login: 'github-actions[bot]' } })) }),
+        setLabels: async () => calls.push(['set']),
+      },
+    },
+  };
+  await labelArea({ github, core: { info() {}, warning() {} }, target: { owner: 'o', repo: 'r', issue_number: 1 }, labels, config: AREAS });
+  return calls;
+}
+
+test('adds matching area labels without replacing the label set, so a label added meanwhile is kept', async () => {
+  assert.deepEqual(await runArea({ files: ['.github/a.yml', 'tests/t.py'], labels: ['review:agent'] }), [['add', 'ci', 'tests']]);
+});
+
+test('removes a stale area label only when the bot added it', async () => {
+  assert.deepEqual(await runArea({ files: ['README.md'], labels: ['ci', 'tests'], botLabelled: ['ci'] }), [['remove', 'ci']]);
+});
+
+test('matches area globs with dot segments, all-of configs and negations', () => {
+  assert.equal(matchesLabel(AREAS.ci, ['.github/workflows/x.yml']), true);
+  assert.equal(matchesLabel(AREAS.rules, ['src/a/.b.py']), true);
+  assert.equal(matchesLabel(AREAS.rules, ['src/a.py', 'src/prompts/x.md']), false);
+  assert.equal(matchesLabel(AREAS.tests, ['testsx/a']), false);
+  assert.equal(matchesLabel([{ 'changed-files': [{ 'any-glob-to-any-file': 'a/**/b' }] }], ['a/b']), true);
+  assert.equal(matchesLabel([{ 'changed-files': [{ 'any-glob-to-any-file': 'a/**/b' }] }], ['a/xb']), false);
+});
+
+test('ORs bare changed-files entries and items into one any block, as actions/labeler does', () => {
+  const a = { 'any-glob-to-any-file': 'a/**' };
+  const b = { 'any-glob-to-any-file': 'b/**' };
+  assert.equal(matchesLabel([{ 'changed-files': [a, b] }], ['b/x']), true);
+  assert.equal(matchesLabel([{ 'changed-files': [a] }, { 'changed-files': [b] }], ['b/x']), true);
+  assert.equal(matchesLabel([{ any: [{ 'changed-files': [a] }] }, { 'changed-files': [b] }], ['b/x']), true);
+  assert.equal(matchesLabel([{ 'changed-files': [a, b] }], ['c/x']), false);
+});
+
+test('checks both the any and the all block of one item, and all needs a changed file', () => {
+  const notC = { all: [{ 'changed-files': [{ 'all-globs-to-all-files': '!c/**' }] }] };
+  assert.equal(matchesLabel([{ any: [{ 'changed-files': [{ 'any-glob-to-any-file': 'a/**' }] }], ...notC }], ['b/x']), false);
+  assert.equal(matchesLabel([{ any: [{ 'changed-files': [{ 'any-glob-to-any-file': 'a/**' }] }], ...notC }], ['a/x']), true);
+  assert.equal(matchesLabel([notC], []), false);
 });
