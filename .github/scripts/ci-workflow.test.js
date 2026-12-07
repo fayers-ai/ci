@@ -170,3 +170,10 @@ test('hide-outdated-copilot-reviews.yml names the Copilot reviewer without a dow
   assert.match(hide, new RegExp(`^ {10}AUTHOR: ${constants.COPILOT_REVIEWER.replace(/[[\]]/g, '\\$&')}$`, 'm'));
   assert.doesNotMatch(hide, /curl/);
 });
+
+test('hide-outdated-copilot-reviews.yml resolves outdated Copilot threads after each review or PR event', () => {
+  const hide = read('.github', 'workflows', 'hide-outdated-copilot-reviews.yml');
+  assert.ok(hide.includes('select((.isResolved | not) and .isOutdated and .comments.nodes[0].author.login == \\"${AUTHOR%\\[bot\\]}\\")'));
+  assert.ok(hide.includes('resolveReviewThread(input: {threadId: $id})'));
+  assert.match(read('templates', 'workflows', 'hide-outdated-copilot-reviews.yml'), /^ {4}workflows: \[PR review, PR event\]$/m);
+});
