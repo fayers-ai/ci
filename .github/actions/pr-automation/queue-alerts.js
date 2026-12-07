@@ -2,8 +2,10 @@ const { isBlockedLabel } = require('../blocked/blocked.js');
 const { ENABLE_AUTO_MERGE } = require('./auto-merge.js');
 
 const RELEASE_LABEL = 'autorelease: pending';
-const REQUEUED_LABEL = 'autorelease: requeued';
+const REQUEUED_LABEL = 'queue:requeued';
+const RETRIED_LABELS = new Set([REQUEUED_LABEL, 'autorelease: requeued']);
 const RELEASE_ALERT = 'Release PR left the merge queue';
+const QUEUE_ALERT = 'PR left the merge queue';
 const MISSING_ALERT = 'Auto-merge PR is missing a required status';
 const MISSING_AFTER_MS = 60 * 60 * 1000;
 const RETRY_REASONS = new Set(['failed_checks', 'checks_timed_out']);
@@ -21,36 +23,46 @@ async function raise({ github, repo, title, marker, body }) {
   await github.rest.issues.createComment({ ...repo, issue_number: issue.number, body: text });
 }
 
-/** Turns auto-merge back on once for a release PR that left the merge queue, and raises an alert after that. */
-async function requeueRelease({ github, context, core }) {
-  const pr = context.payload.pull_request;
+/** Turns auto-merge back on once per head for a PR that left the merge queue on failed checks, and raises an alert after that. */
+async function requeue({ github, context, core }) {
+  if (!RETRY_REASONS.has(String(context.payload.reason).toLowerCase())) return;
+  const { number, head } = context.payload.pull_request;
+  const read = async () => (await github.rest.pulls.get({ ...context.repo, pull_number: number })).data;
+  const pr = await read();
   const labels = pr.labels.map(({ name }) => name);
-  if (!RETRY_REASONS.has(String(context.payload.reason).toLowerCase()) || pr.state !== 'open' || !labels.includes(RELEASE_LABEL) || labels.some(isBlockedLabel)) return;
+  if (pr.state !== 'open' || pr.draft || pr.mergeable === false || pr.head.sha !== head.sha || labels.some(isBlockedLabel)) return;
+  const release = labels.includes(RELEASE_LABEL);
   let reason = 'it left the merge queue again after one retry';
-  if (!labels.includes(REQUEUED_LABEL)) {
-    await github.rest.issues.addLabels({ ...context.repo, issue_number: pr.number, labels: [REQUEUED_LABEL] });
+  if (!labels.some((name) => RETRIED_LABELS.has(name))) {
+    await github.rest.issues.addLabels({ ...context.repo, issue_number: number, labels: [REQUEUED_LABEL] });
     try {
-      await github.graphql(ENABLE_AUTO_MERGE, { id: pr.node_id });
-      core.info(`Turned auto-merge back on for release PR #${pr.number}`);
-      return;
+      await github.graphql(ENABLE_AUTO_MERGE, { id: pr.node_id, head: head.sha });
+      core.info(`Turned auto-merge back on for PR #${number}`);
+      reason = undefined;
     } catch (error) {
       reason = `auto-merge could not be turned back on: ${error.message}`;
     }
+    if ((await read()).head.sha !== head.sha) {
+      await github.rest.issues.removeLabel({ ...context.repo, issue_number: number, name: REQUEUED_LABEL });
+      return;
+    }
+    if (!reason) return;
   }
   await raise({
     github,
     repo: context.repo,
-    title: RELEASE_ALERT,
-    marker: `release-requeue pr-${pr.number} ${pr.head.sha}`,
-    body: `Release PR #${pr.number} is out of the merge queue: ${reason}. Check its merge queue run, fix the cause, then turn auto-merge on again.`,
+    title: release ? RELEASE_ALERT : QUEUE_ALERT,
+    marker: `requeue pr-${number} ${head.sha}`,
+    body: `${release ? 'Release PR' : 'PR'} #${number} is out of the merge queue: ${reason}. Check its merge queue run, fix the cause, then turn auto-merge on again.`,
   });
 }
 
-/** Clears the retry mark of a release PR whose head moved, so its new head gets one retry too. */
+/** Clears the retry mark of a PR whose head moved, so its new head gets one retry too. */
 async function clearRequeue({ github, context }) {
   const pr = context.payload.pull_request;
-  if (!pr.labels.some(({ name }) => name === REQUEUED_LABEL)) return;
-  await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name: REQUEUED_LABEL });
+  for (const { name } of pr.labels.filter(({ name }) => RETRIED_LABELS.has(name))) {
+    await github.rest.issues.removeLabel({ ...context.repo, issue_number: pr.number, name });
+  }
 }
 
 /** Raises an alert for each required status an open auto-merge PR has lacked for over an hour. */
@@ -82,4 +94,4 @@ async function alertMissingStatuses({ github, context, core, now = Date.now() })
   }
 }
 
-module.exports = { raise, requeueRelease, clearRequeue, alertMissingStatuses, RELEASE_ALERT, MISSING_ALERT };
+module.exports = { raise, requeue, clearRequeue, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT };

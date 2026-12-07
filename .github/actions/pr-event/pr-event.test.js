@@ -174,15 +174,18 @@ test('the PR event workflow records every action project automation handles and 
   assert.ok(JSON.parse(read('.github', 'shared-files.json')).some(({ from }) => from === '.github/workflows/pr-event.yml'));
 });
 
-test('a same-repo PR event run shares the PR number group, and a fork or review request run gets its own', () => {
+test('a same-repo PR event run shares the PR number group, and a fork, review request or dequeue run gets its own', () => {
   const group = read('.github', 'workflows', 'project-automation.yml').match(/^ {2}group: (.*)$/m)[1];
   const title = 'github.event.workflow_run.display_title';
   const prEvent = `github.event.workflow_run.path == '${PR_EVENT_PATH}'`;
-  const sameRepo = `${prEvent} && github.event.workflow_run.head_repository.full_name == github.repository && !startsWith(${title}, 'review-requested-') && ${title} ||`;
+  const sameRepo = `${prEvent} && github.event.workflow_run.head_repository.full_name == github.repository && !startsWith(${title}, 'review-requested-') && !startsWith(${title}, 'dequeued-') && ${title} ||`;
   assert.ok(group.includes(sameRepo), group);
   assert.ok(group.includes(`${prEvent} && format('pr-event-{0}-{1}', github.event.workflow_run.head_repository.full_name, ${title}) ||`), group);
   assert.ok(group.indexOf(sameRepo) < group.indexOf("format('pr-event-"), group);
   assert.doesNotMatch(group.split("format('run-")[0], /pull_requests\[0\]/);
+  assert.ok(read('.github', 'workflows', 'pr-event.yml').includes("format('dequeued-{0}-{1}', github.event.pull_request.number, github.run_id)"));
+  const cancel = read('.github', 'workflows', 'project-automation.yml').match(/^ {2}cancel-in-progress: (.*)$/m)[1];
+  assert.doesNotMatch(cancel, /dequeued-/);
 });
 
 test('a PR event run is matched by its workflow path, since its name is its run-name', () => {
