@@ -83,7 +83,7 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 - `release-please.yml` writes the release note credits.
 - `thanks.js` groups entries by scope under `#### scope` headings in the release PR body, the release body and the newest version of `CHANGELOG.md` on the release branch. It looks up the PR credits `LOOKUP_BATCH` commits at a time. It commits `CHANGELOG.md` only when the text changes. `release-please.yml` runs the auto-merge step after that commit. With `always-update`, each run rebuilds the release branch and commits the grouped `CHANGELOG.md` again, so each run pushes twice.
 - Each repo calls `release-dispatch.yml` on push to main, which triggers `releases.yml` for that repo.
-- On release PRs (`release-please--branches--main`), the shared prompt, size comment and benchmark comment jobs skip. Dependency, codeowner review, labelling and auto-merge jobs still run. Project board sync runs too, so a release PR gets a board item while it is open.
+- On release PRs (`release-please--branches--main`), the shared prompt, size comment and benchmark comment jobs skip. Dependency, codeowner review, labelling and auto-merge jobs still run. Project board sync adds no release PR to the board, and only updates a release PR item already on it.
 
 ## Scheduled recovery
 

@@ -241,16 +241,18 @@ test('release-please PRs are recognised by their branch', () => {
   assert.equal(isReleasePr({ payload: { pull_request: { head: { ref: 'alexfayers/fix' } } } }), false);
 });
 
-test('a scheduled run sets each open PR status from its state and skips correct ones and syncs release PRs', async () => {
+test('a scheduled run sets each open PR status from its state, skips correct ones and adds no release PR to the board', async () => {
   const item = (optionId) => ({ projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId } }] } });
   const nodes = [
     { id: 'P1', ...openPr, headRefName: 'fix', headRefOid: 's1', ...item('47fc9ee4') },
     { id: 'P2', ...openPr, headRefName: 'ok', headRefOid: 's2', ...item('432b1b61') },
     { id: 'P3', ...openPr, headRefName: 'release-please--branches--main', headRefOid: 's3', ...item('47fc9ee4') },
+    { id: 'P4', ...openPr, headRefName: 'release-please--branches--main', headRefOid: 's4', projectItems: { nodes: [] } },
   ];
   const updates = [];
   const github = {
     graphql: async (query, variables) => {
+      assert.doesNotMatch(query, /addProjectV2ItemById/);
       if (/updateProjectV2ItemFieldValue/.test(query)) {
         updates.push(variables.optionId);
         return {};
@@ -263,24 +265,21 @@ test('a scheduled run sets each open PR status from its state and skips correct 
   assert.deepEqual(updates, ['432b1b61', '432b1b61']);
 });
 
-test('a release PR event sets its project status', async () => {
+test('a release PR event adds no board item', async () => {
   const updates = [];
   const github = {
-    graphql: async (query, variables) => {
-      if (/updateProjectV2ItemFieldValue/.test(query)) {
-        updates.push(variables.optionId);
+    graphql: async (query) => {
+      if (/addProjectV2ItemById|updateProjectV2ItemFieldValue/.test(query)) {
+        updates.push(query);
         return {};
       }
-      if (/addProjectV2ItemById/.test(query)) {
-        return { addProjectV2ItemById: { item: { id: 'item' } } };
-      }
-      return { repository: { pullRequest: { id: 'P1', ...openPr, headRefOid: 's1', projectItems: { nodes: [] } } } };
+      return { repository: { pullRequest: { id: 'P1', ...openPr, headRefName: 'release-please--branches--main', headRefOid: 's1', projectItems: { nodes: [] } } } };
     },
     rest: { repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
   };
   const payload = { pull_request: { number: 1, head: { ref: 'release-please--branches--main' } } };
   await sync({ github, context: { eventName: 'pull_request', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
-  assert.deepEqual(updates, ['432b1b61']);
+  assert.deepEqual(updates, []);
 });
 
 test('the dependency check writes unblocked after the other writers, and the template status comes before the conflict labels', () => {

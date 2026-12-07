@@ -51,7 +51,7 @@ function resolveStatus(pr, requirementsMet) {
 
 const PROJECT_ITEM_FIELDS = 'projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } } }';
 
-const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefOid labels(first: 50) { nodes { name } }`;
+const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid labels(first: 50) { nodes { name } }`;
 
 async function fetchPr(github, { owner, repo, number }, extraFields = '') {
   const { repository } = await github.graphql(
@@ -77,8 +77,10 @@ async function addToProject(github, contentId) {
   return addProjectV2ItemById.item.id;
 }
 
+const projectItem = (pr) => pr.projectItems?.nodes?.find(({ project }) => project.id === PROJECT_ID);
+
 async function setStatus(github, pr, optionId) {
-  const item = pr.projectItems?.nodes?.find(({ project }) => project.id === PROJECT_ID);
+  const item = projectItem(pr);
   if (item?.fieldValueByName?.optionId === optionId) {
     return;
   }
@@ -127,7 +129,11 @@ function isReleasePr({ payload }) {
   return (payload.pull_request?.head.ref ?? payload.workflow_run?.head_branch)?.startsWith(RELEASE_BRANCH_PREFIX) ?? false;
 }
 
-async function syncPr(github, repo, pr) {
+async function syncPr(github, repo, pr, core) {
+  if (pr.headRefName?.startsWith(RELEASE_BRANCH_PREFIX) && !projectItem(pr)) {
+    core.info(`Release PR #${pr.number} is not on the board: skipping.`);
+    return;
+  }
   await setStatus(github, pr, resolveStatus(pr, await hasReviewRequirements(github, repo, pr.headRefOid)));
 }
 
@@ -138,7 +144,7 @@ async function listOpenPrs(github, { owner, repo }) {
     const { repository: { pullRequests } } = await github.graphql(
       `query($owner: String!, $repo: String!, $after: String) {
         repository(owner: $owner, name: $repo) {
-          pullRequests(states: OPEN, first: 50, after: $after) { nodes { ${PR_FIELDS} headRefName ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
+          pullRequests(states: OPEN, first: 50, after: $after) { nodes { ${PR_FIELDS} ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
         }
       }`,
       { owner, repo, after }
@@ -152,7 +158,7 @@ async function listOpenPrs(github, { owner, repo }) {
 async function syncOpenPrs({ github, context, core }) {
   for (const pr of await listOpenPrs(github, context.repo)) {
     try {
-      await syncPr(github, context.repo, pr);
+      await syncPr(github, context.repo, pr, core);
     } catch (error) {
       core.warning(`Failed to sync project status on #${pr.number}: ${error.message}`);
     }
@@ -209,7 +215,7 @@ async function sync({ github, context, core }) {
   if (!pr) {
     return;
   }
-  await syncPr(github, context.repo, pr);
+  await syncPr(github, context.repo, pr, core);
 }
 
 module.exports = { PROJECT_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, resolveStatus, setStatus, sync };
