@@ -7,6 +7,31 @@ const QUEUE_ALERT = 'PR left the merge queue';
 const MISSING_ALERT = 'Auto-merge PR is missing a required status';
 const MISSING_AFTER_MS = 60 * 60 * 1000;
 const RETRY_REASONS = new Set(['failed_checks', 'checks_timed_out']);
+const FAILED_RETRIES = 1;
+const CANCELLED_RETRIES = 3;
+const RUNS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const PASSED = new Set(['success', 'neutral', 'skipped']);
+const CANCELLED = new Set(['cancelled', 'timed_out']);
+
+/** The check runs of the PR's latest merge group from the last day, found through its `merge_group` workflow runs. */
+async function queueChecks({ github, context, pr, now }) {
+  const prefix = `gh-readonly-queue/${pr.base.ref}/pr-${pr.number}-`;
+  const created = `>=${new Date(now - RUNS_LOOKBACK_MS).toISOString()}`;
+  const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, { ...context.repo, event: 'merge_group', created, per_page: 100 });
+  const latest = runs.filter(({ head_branch: branch }) => branch?.startsWith(prefix)).sort((a, b) => b.id - a.id)[0];
+  return latest ? github.paginate(github.rest.checks.listForRef, { ...context.repo, ref: latest.head_sha, filter: 'latest', per_page: 100 }) : [];
+}
+
+/** Whether the PR's latest merge group stopped with no failed check: some were cancelled or timed out, or, after a queue timeout, some had not finished. A failed read counts as failed. */
+async function queueRunCancelled({ github, context, core, pr, timedOut, now = Date.now() }) {
+  const checks = await queueChecks({ github, context, pr, now }).catch((error) => {
+    core.warning(`Could not read the merge queue checks of PR #${pr.number}: ${error.message}`);
+    return [];
+  });
+  const done = checks.filter(({ status }) => status === 'completed').map(({ conclusion }) => conclusion);
+  if (done.some((conclusion) => !PASSED.has(conclusion) && !CANCELLED.has(conclusion))) return false;
+  return done.some((conclusion) => CANCELLED.has(conclusion)) || (timedOut && done.length < checks.length);
+}
 
 /** Opens the open issue titled `title`, or comments on it, once per marker. */
 async function raise({ github, repo, title, marker, body }) {
@@ -22,19 +47,19 @@ async function raise({ github, repo, title, marker, body }) {
 }
 
 /** Turns auto-merge back on and marks the head once, then returns the error that stopped it, or null when the head moved meanwhile. */
-async function retry({ github, context, core, pr, issue, mark }) {
+async function retry({ github, context, core, pr, issue, mark, note }) {
   try {
     await github.graphql(ENABLE_AUTO_MERGE, { id: pr.node_id, head: pr.head.sha });
   } catch (error) {
     if ((await github.rest.pulls.get({ ...context.repo, pull_number: pr.number })).data.head.sha !== pr.head.sha) return null;
     return `auto-merge could not be turned back on: ${error.message}`;
   }
-  await github.rest.issues.createComment({ ...issue, body: `Retried the merge queue once for ${pr.head.sha}, as its run failed.\n\n${mark}` });
+  await github.rest.issues.createComment({ ...issue, body: `Retried the merge queue for ${pr.head.sha}, ${note}.\n\n${mark}` });
   core.info(`Turned auto-merge back on for PR #${pr.number}`);
   return null;
 }
 
-/** Turns auto-merge back on once per head for a PR that left the merge queue on failed checks, and raises an alert after that. Runs for one PR are serialized, so the retry comment needs no lock. */
+/** Turns auto-merge back on for a PR that left the merge queue on failed checks, once per head after a failed run or up to CANCELLED_RETRIES times after a cancelled or timed out one, and raises an alert after that. Runs for one PR are serialized, so the retry comment needs no lock. */
 async function requeue({ github, context, core }) {
   if (!RETRY_REASONS.has(String(context.payload.reason).toLowerCase())) return;
   const { run_id: runId = context.runId, pull_request: { number, head } } = context.payload;
@@ -47,7 +72,12 @@ async function requeue({ github, context, core }) {
   const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
   const marks = comments.filter(({ user, body }) => user?.type === 'Bot' && body?.includes(prefix)).map(({ body }) => body);
   if (marks.some((body) => body.includes(mark))) return;
-  const reason = marks.length ? 'it left the merge queue again after one retry' : await retry({ github, context, core, pr, issue, mark });
+  const timedOut = String(context.payload.reason).toLowerCase() === 'checks_timed_out';
+  const cancelled = await queueRunCancelled({ github, context, core, pr, timedOut });
+  const allowed = cancelled ? CANCELLED_RETRIES : FAILED_RETRIES;
+  const note = `try ${marks.length + 1} of ${allowed}, as its run ${cancelled ? 'was cancelled or timed out' : 'failed'}`;
+  const tries = `${marks.length} ${marks.length === 1 ? 'retry' : 'retries'}`;
+  const reason = marks.length >= allowed ? `it left the merge queue again after ${tries}` : await retry({ github, context, core, pr, issue, mark, note });
   if (!reason) return;
   await raise({
     github,

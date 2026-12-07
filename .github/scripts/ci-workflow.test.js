@@ -48,6 +48,14 @@ test('sync-shared-files.yml rewrites repo refs from the old repos.json copy befo
   assert.ok(sync.includes('      - .github/scripts/repo-refs.js\n'));
 });
 
+test('sync-shared-files.yml opens its PR with the agent review tier label', () => {
+  const { TIERS } = require('../actions/pr-automation/tiers.js');
+  const step = read('.github', 'workflows', 'sync-shared-files.yml').split('uses: peter-evans/create-pull-request@')[1].split('\n      - ')[0];
+  const label = /\n {10}labels: (\S+)\n/.exec(step)?.[1];
+  assert.equal(label, 'review:agent');
+  assert.ok(Object.hasOwn(TIERS, label));
+});
+
 test('sync-shared-files.yml runs when the Copilot setup steps change', () => {
   const sync = read('.github', 'workflows', 'sync-shared-files.yml');
   for (const file of ['templates/copilot-setup-steps.yml', '.github/scripts/copilot-setup-steps.js']) {
