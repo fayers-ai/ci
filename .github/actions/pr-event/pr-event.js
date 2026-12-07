@@ -90,7 +90,7 @@ async function load({ github, context, core, artifact, file = EVENT_FILE() }) {
     return output('skipped');
   }
   const { number, ...fields } = record;
-  fs.writeFileSync(file, JSON.stringify({ eventName: 'pull_request', payload: { ...fields, number, run_id: run.id, pull_request: pr, repository: context.payload.repository } }));
+  fs.writeFileSync(file, JSON.stringify({ eventName: 'pull_request', payload: { ...fields, number, run_id: run.id, event_at: run.created_at, pull_request: pr, repository: context.payload.repository } }));
   output('pull_request', record.action, number);
 }
 

@@ -49,11 +49,11 @@ test('a merge group whose PR cannot be read gets no passing status', async () =>
   await assert.rejects(run(QUEUE_REF, { getPr: async () => { throw new Error('boom'); } }), /boom/);
 });
 
-function queueClient(isInMergeQueue, calls, { labels = [], autoMergeRequest = null } = {}) {
+function queueClient(isInMergeQueue, calls, { labels = [], autoMergeRequest = null, mergeQueueEntry = null } = {}) {
   return { graphql: async (query, variables) => {
     const call = ['dequeuePullRequest', 'disablePullRequestAutoMerge', 'enablePullRequestAutoMerge'].find((name) => query.includes(name));
     calls.push(call ? [call, ...Object.values(variables)] : ['read', variables.number]);
-    return { repository: { pullRequest: { id: 'PR_1', headRefOid: 'sha1', isInMergeQueue, autoMergeRequest, labels: { nodes: labels.map((name) => ({ name })) } } } };
+    return { repository: { pullRequest: { id: 'PR_1', headRefOid: 'sha1', isInMergeQueue, autoMergeRequest, mergeQueueEntry, labels: { nodes: labels.map((name) => ({ name })) } } } };
   } };
 }
 
@@ -89,6 +89,20 @@ test('adding or removing a review tier label takes a queued PR out of the merge 
     const context = { repo: { owner: 'o', repo: 'r' }, payload: { action, label: { name }, pull_request: { number: 1 } } };
     await dequeueBlocked({ github: queueClient(isInMergeQueue, calls, { labels, autoMergeRequest: autoMerge }), context, core: { info: () => {} } });
     assert.deepEqual(calls.slice(1), expected, `${action} ${name}`);
+  }
+});
+
+test('a review tier label event from before the PR entered the merge queue leaves it queued, and a later one still requeues it', async () => {
+  const autoMerge = { enabledAt: '2026-12-07T00:00:00Z' };
+  const mergeQueueEntry = { enqueuedAt: '2026-12-07T18:57:54Z' };
+  for (const [eventAt, expected] of [
+    ['2026-12-07T18:53:53Z', []],
+    ['2026-12-07T18:58:00Z', [['dequeuePullRequest', 'PR_1'], ['enablePullRequestAutoMerge', 'PR_1', 'sha1']]],
+  ]) {
+    const calls = [];
+    const context = { repo: { owner: 'o', repo: 'r' }, payload: { action: 'labeled', label: { name: 'review:agent' }, event_at: eventAt, pull_request: { number: 1 } } };
+    await dequeueBlocked({ github: queueClient(true, calls, { labels: ['review:agent'], autoMergeRequest: autoMerge, mergeQueueEntry }), context, core: { info: () => {} } });
+    assert.deepEqual(calls.slice(1), expected, eventAt);
   }
 });
 
