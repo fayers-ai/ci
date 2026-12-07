@@ -200,6 +200,20 @@ runs:
           const { requeue } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
           await requeue({ github, context, core })
 
+    - name: Requeue a PR after its merge conflict clears
+      if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && inputs.event-action == 'unlabeled'
+      continue-on-error: true
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
+          const { requeueAfterConflict } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
+          await requeueAfterConflict({ github, context, core })
+
     - name: Alert on auto-merge PRs missing a required status
       if: inputs.automation-token != '' && inputs.event-name == 'schedule'
       continue-on-error: true

@@ -78,4 +78,4 @@ async function clearStateLabels({ removeClient, context, core }) {
   }
 }
 
-module.exports = { labelConflicts, clearStateLabels, STATE_LABELS, DEPENDENCIES_LABEL, fetchPr, requiredCheckFailed, clearsBlock };
+module.exports = { labelConflicts, clearStateLabels, CONFLICTS_LABEL, STATE_LABELS, DEPENDENCIES_LABEL, fetchPr, requiredCheckFailed, clearsBlock };

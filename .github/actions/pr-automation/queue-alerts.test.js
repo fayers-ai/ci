@@ -2,12 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { raise, requeue, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT } = require('./queue-alerts.js');
+const { raise, requeue, requeueAfterConflict, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT } = require('./queue-alerts.js');
 
 const repo = { owner: 'o', repo: 'r' };
 const core = { info: () => {}, warning: () => {} };
 
-function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}, commits = {}, required = [], pulls = [], workflowRuns = [], graphql } = {}) {
+function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}, commits = {}, required = [], pulls = [], workflowRuns = [], timeline = [], graphql } = {}) {
   const calls = [];
   const github = {
     paginate: async (endpoint, options) => ({
@@ -17,6 +17,7 @@ function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}
       statuses: () => statuses[options.ref] ?? [],
       runs: () => runs[options.ref] ?? [],
       workflowRuns: () => workflowRuns,
+      timeline: () => timeline,
       rules: () => [{ type: 'required_status_checks', parameters: { required_status_checks: required.map((context) => ({ context })) } }],
     })[endpoint](),
     graphql: graphql ?? (async (_query, variables) => calls.push(['graphql', variables.id])),
@@ -24,6 +25,7 @@ function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}
       issues: {
         listForRepo: 'issues',
         listComments: 'comments',
+        listEventsForTimeline: 'timeline',
         create: async ({ title, body }) => calls.push(['create', title, body]),
         createComment: async ({ issue_number: number, body }) => calls.push(['comment', number, body]),
         addLabels: async ({ labels }) => calls.push(['label', ...labels]),
@@ -221,5 +223,37 @@ test('an auto-merge PR with no statuses yet counts from its head commit, not fro
     const { github, calls } = client({ required: ['test'], prs: [autoPr(1, 'sha', { created_at: ago(30 * HOUR), updated_at: ago(30 * HOUR) })], commits: { sha: committed } });
     await alertMissingStatuses({ github, context: { repo }, core, now });
     assert.equal(calls.length, alerts);
+  }
+});
+
+const unlabeled = (pr, name = 'blocked:conflicts') => ({ repo, runId: 5, payload: { action: 'unlabeled', label: { name }, pull_request: pr } });
+const queueEvent = (event, login, type = 'Bot') => ({ event, actor: { login, type } });
+const removedByQueue = [queueEvent('added_to_merge_queue', 'me', 'User'), queueEvent('removed_from_merge_queue', 'github-merge-queue[bot]')];
+
+test('a PR the merge queue removed gets auto-merge back once per head when its conflicts label clears', async () => {
+  const first = queued(basePr(), { timeline: removedByQueue });
+  await requeueAfterConflict({ github: first.github, context: unlabeled(basePr()), core });
+  assert.deepEqual(kinds(first.calls), ['graphql', 'comment']);
+  assert.match(first.calls[1][2], /<!-- queue-requeue abc /);
+
+  const again = queued(basePr(), { timeline: removedByQueue, comments: marked('abc') });
+  await requeueAfterConflict({ github: again.github, context: unlabeled(basePr()), core });
+  assert.deepEqual(again.calls, []);
+});
+
+test('a cleared conflicts label leaves alone a PR a person dequeued, a PR never removed, other labels and a PR that cannot merge yet', async () => {
+  const cases = [
+    [{ timeline: [...removedByQueue, queueEvent('removed_from_merge_queue', 'me', 'User')] }, unlabeled(basePr())],
+    [{ timeline: [...removedByQueue, queueEvent('added_to_merge_queue', 'me', 'User')] }, unlabeled(basePr())],
+    [{ timeline: [] }, unlabeled(basePr())],
+    [{ timeline: removedByQueue }, unlabeled(basePr(), 'blocked:checks')],
+    [{ timeline: removedByQueue, pulls: [releasePr(['pending:approval'])] }, unlabeled(basePr())],
+    [{ timeline: removedByQueue, pulls: [basePr({ draft: true })] }, unlabeled(basePr())],
+    [{ timeline: removedByQueue, pulls: [basePr({ auto_merge: { merge_method: 'squash' } })] }, unlabeled(basePr())],
+  ];
+  for (const [options, context] of cases) {
+    const { github, calls } = queued(basePr(), options);
+    await requeueAfterConflict({ github, context, core });
+    assert.deepEqual(calls, [], JSON.stringify(options));
   }
 });

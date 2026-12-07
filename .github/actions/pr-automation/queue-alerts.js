@@ -1,5 +1,6 @@
 const { isBlockedLabel } = require('../blocked/blocked.js');
 const { ENABLE_AUTO_MERGE } = require('./auto-merge.js');
+const { CONFLICTS_LABEL, STATE_LABELS } = require('./label-conflicts.js');
 
 const RELEASE_LABEL = 'autorelease: pending';
 const RELEASE_ALERT = 'Release PR left the merge queue';
@@ -12,6 +13,7 @@ const CANCELLED_RETRIES = 3;
 const RUNS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const PASSED = new Set(['success', 'neutral', 'skipped']);
 const CANCELLED = new Set(['cancelled', 'timed_out']);
+const QUEUE_EVENTS = new Set(['added_to_merge_queue', 'removed_from_merge_queue']);
 
 /** The check runs of the PR's latest merge group from the last day, found through its `merge_group` workflow runs. */
 async function queueChecks({ github, context, pr, now }) {
@@ -88,6 +90,23 @@ async function requeue({ github, context, core }) {
   });
 }
 
+/** Turns auto-merge back on once per head when automation clears the conflicts label of an open, ready PR that a bot last removed from the merge queue. */
+async function requeueAfterConflict({ github, context, core }) {
+  const { label, pull_request: { number } } = context.payload;
+  if (label?.name !== CONFLICTS_LABEL.name) return;
+  const issue = { ...context.repo, issue_number: number };
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+  if (pr.state !== 'open' || pr.draft || pr.auto_merge || pr.labels.some(({ name }) => isBlockedLabel(name) || STATE_LABELS.includes(name))) return;
+  const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...issue, per_page: 100 });
+  const last = events.filter(({ event }) => QUEUE_EVENTS.has(event)).at(-1);
+  if (last?.event !== 'removed_from_merge_queue' || last.actor?.type !== 'Bot') return;
+  const prefix = `<!-- queue-requeue ${pr.head.sha}`;
+  const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
+  if (comments.some(({ user, body }) => user?.type === 'Bot' && body?.includes(prefix))) return;
+  const reason = await retry({ github, context, core, pr, issue, mark: `${prefix} ${context.runId} -->`, note: 'as a rebase cleared its merge conflict' });
+  if (reason) core.warning(`PR #${number}: ${reason}`);
+}
+
 /** Raises an alert for each required status an open auto-merge PR has lacked for over an hour. */
 async function alertMissingStatuses({ github, context, core, now = Date.now() }) {
   const prs = await github.paginate(github.rest.pulls.list, { ...context.repo, state: 'open', per_page: 100 });
@@ -117,4 +136,4 @@ async function alertMissingStatuses({ github, context, core, now = Date.now() })
   }
 }
 
-module.exports = { raise, requeue, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT };
+module.exports = { raise, requeue, requeueAfterConflict, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT };
