@@ -51,9 +51,9 @@ test('a merge group whose PR cannot be read gets no passing status', async () =>
 
 function queueClient(isInMergeQueue, calls, { labels = [], autoMergeRequest = null } = {}) {
   return { graphql: async (query, variables) => {
-    const call = ['dequeuePullRequest', 'disablePullRequestAutoMerge'].find((name) => query.includes(name));
-    calls.push(call ? [call, variables.id] : ['read', variables.number]);
-    return { repository: { pullRequest: { id: 'PR_1', isInMergeQueue, autoMergeRequest, labels: { nodes: labels.map((name) => ({ name })) } } } };
+    const call = ['dequeuePullRequest', 'disablePullRequestAutoMerge', 'enablePullRequestAutoMerge'].find((name) => query.includes(name));
+    calls.push(call ? [call, ...Object.values(variables)] : ['read', variables.number]);
+    return { repository: { pullRequest: { id: 'PR_1', headRefOid: 'sha1', isInMergeQueue, autoMergeRequest, labels: { nodes: labels.map((name) => ({ name })) } } } };
   } };
 }
 
@@ -72,6 +72,23 @@ test('any PR event removes a PR with a live blocked label from the merge queue, 
     const context = { repo: { owner: 'o', repo: 'r' }, payload: { ...event, pull_request: { number: 1 } } };
     await dequeueBlocked({ github: queueClient(isInMergeQueue, calls, { labels, autoMergeRequest }), context, core: { info: () => {} } });
     assert.deepEqual(calls.slice(1), call ? [[call, 'PR_1']] : [], JSON.stringify(labels));
+  }
+});
+
+test('adding or removing a review tier label takes a queued PR out of the merge queue and turns auto-merge back on unless it is blocked, so it queues again under the current tier', async () => {
+  const autoMerge = { enabledAt: '2026-12-07T00:00:00Z' };
+  const requeued = [['dequeuePullRequest', 'PR_1'], ['enablePullRequestAutoMerge', 'PR_1', 'sha1']];
+  for (const [action, name, isInMergeQueue, expected, labels = ['review:agent']] of [
+    ['labeled', 'review:other-human', true, requeued],
+    ['labeled', 'review:other-human', true, [requeued[0]], ['review:other-human', 'blocked:wait']],
+    ['unlabeled', 'review:agent', true, requeued],
+    ['labeled', 'review:human', false, []],
+    ['labeled', 'review:unknown', true, []],
+  ]) {
+    const calls = [];
+    const context = { repo: { owner: 'o', repo: 'r' }, payload: { action, label: { name }, pull_request: { number: 1 } } };
+    await dequeueBlocked({ github: queueClient(isInMergeQueue, calls, { labels, autoMergeRequest: autoMerge }), context, core: { info: () => {} } });
+    assert.deepEqual(calls.slice(1), expected, `${action} ${name}`);
   }
 });
 
