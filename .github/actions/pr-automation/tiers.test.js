@@ -22,7 +22,7 @@ test('a human tier passes on an approval and waits without one', async () => {
 });
 
 test('the wait asks for the owner comment only where the owner own approval counts', async () => {
-  assert.equal((await tierResult(['review:human'], approved(false), true)).description, 'Needs the owner to comment "approved" or another collaborator approval');
+  assert.equal((await tierResult(['review:human'], approved(false), true)).description, 'Needs the owner to comment "approved", a Copilot approval or another collaborator approval');
   assert.equal((await tierResult(['review:human'], approved(false))).description, 'Needs an approval from a collaborator other than the author');
   assert.equal((await tierResult(['review:other-human'], approved(false), true)).description, 'Needs an approval from a collaborator other than the author');
 });

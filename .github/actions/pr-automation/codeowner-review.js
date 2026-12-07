@@ -162,16 +162,16 @@ async function ownerReviewHolds({ github, context, pr, reviews }) {
   return review?.state === 'APPROVED' && reviewHolds({ github, context, pr }, review);
 }
 
-/** Whether Copilot's latest review that is not a comment approved a PR from a person other than the repo owner, and still holds. */
-async function copilotApprovedContributorPr({ github, context, pr, allReviews }) {
-  if (!isContributorPr(context, pr)) return false;
+/** Whether Copilot's latest review that is not a comment approved the PR and still holds, on a PR from a person other than the repo owner, or on the owner's own PR when `ownerSelf` counts. */
+async function copilotApproved({ github, context, pr, allReviews }, ownerSelf) {
+  if (!isContributorPr(context, pr) && !(ownerSelf && isOwnerPr(context, pr))) return false;
   const latest = (await allReviews()).filter((review) => isCopilotReview(review) && !IGNORED_REVIEW_STATES.includes(review.state)).at(-1);
   return latest?.state === 'APPROVED' && reviewHolds({ github, context, pr }, latest);
 }
 
-/** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds, or Copilot approved a PR from a person other than the repo owner. The repo owner's comment counts only on their own PR, and every other approver needs write access. */
-async function approved({ github, context, pr, comments, reviews, allReviews }, excluded) {
-  if (await copilotApprovedContributorPr({ github, context, pr, allReviews })) return true;
+/** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds, or Copilot approved as `copilotApproved` allows. The repo owner's comment counts only on their own PR, and every other approver needs write access. */
+async function approved({ github, context, pr, comments, reviews, allReviews }, excluded, ownerSelf) {
+  if (await copilotApproved({ github, context, pr, allReviews }, ownerSelf)) return true;
   const owner = ownerLogin(context.repo);
   const approvals = [...latestReviews(await reviews()).values()].filter(({ state }) => state === 'APPROVED').map((review) => [review.user.login.toLowerCase(), () => reviewHolds({ github, context, pr }, review)]);
   approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr }, created_at)]).filter(([login]) => login !== owner || isOwnerPr(context, pr)));
@@ -226,9 +226,9 @@ async function evaluate({ github, context, core, pr }) {
   const allReviews = () => (loadedReviews ??= github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 }));
   const reviews = async () => (await allReviews()).filter((review) => !isCopilotReview(review));
   const ownerPr = isOwnerPr(context, pr);
-  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews }), (needed) => approved({ github, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()]), ownerPr);
+  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews }), (needed) => approved({ github, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed.ownerSelf), ownerPr);
   const selfApproves = Boolean(tier?.ownerSelf) && ownerPr;
-  if (selfApproves) await assignOwner({ github, context, core, pr });
+  if (selfApproves) await (state === 'pending' ? assignOwner : unassignOwner)({ github, context, core, pr });
   const repoOwner = ownerLogin(context.repo);
   const askOwner = Boolean(tier?.human) && !ownerPr;
   const reviewed = async () => {
@@ -258,6 +258,16 @@ async function assignOwner({ github, context, core, pr }) {
     await github.rest.issues.addAssignees({ ...context.repo, issue_number: pr.number, assignees: [pr.user.login] });
   } catch (error) {
     core.warning(`Failed to assign owner to #${pr.number}: ${error.message}`);
+  }
+}
+
+async function unassignOwner({ github, context, core, pr }) {
+  const owner = ownerLogin(context.repo);
+  if (!(pr.assignees ?? []).some(({ login }) => login.toLowerCase() === owner)) return;
+  try {
+    await github.rest.issues.removeAssignees({ ...context.repo, issue_number: pr.number, assignees: [pr.user.login] });
+  } catch (error) {
+    core.warning(`Failed to unassign owner from #${pr.number}: ${error.message}`);
   }
 }
 
