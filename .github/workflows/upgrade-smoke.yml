@@ -226,7 +226,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       ubuntu: ${{ steps.plan.outputs.ubuntu }}
       macos: ${{ steps.plan.outputs.macos }}

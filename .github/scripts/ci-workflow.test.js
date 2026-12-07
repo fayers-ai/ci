@@ -74,6 +74,13 @@ test('upgrade-smoke.yml runs the Ubuntu steps on macOS when the plan job picks t
   assert.match(smoke, /^ {2}upgrade-smoke-macos:\n {4}name: upgrade-smoke \(macos-latest\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.macos != 'false' \}\}\n {4}runs-on: macos-latest\n {4}timeout-minutes: 30\n {4}permissions: \*permissions\n {4}env: \*env\n {4}steps: \*steps\n$/m);
 });
 
+test('upgrade-smoke.yml jobs ask for no permission beyond the contents: read its callers grant', () => {
+  const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
+  const scopes = [...smoke.matchAll(/^ {4}permissions:\n((?: {6}.+\n)+)/gm)].flatMap((m) => m[1].trim().split('\n').map((l) => l.trim()));
+  assert.ok(scopes.length > 0);
+  assert.deepStrictEqual([...new Set(scopes)], ['contents: read']);
+});
+
 test('upgrade-smoke.yml runs the macos-test recipes only on macOS, before the smoke steps', () => {
   const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
   const run = smoke.indexOf("      - name: Run the macOS tests\n        if: runner.os == 'macOS' && inputs.macos-test != ''\n");
