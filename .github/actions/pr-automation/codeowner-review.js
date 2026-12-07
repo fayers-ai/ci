@@ -162,8 +162,16 @@ async function ownerReviewHolds({ github, context, pr, reviews }) {
   return review?.state === 'APPROVED' && reviewHolds({ github, context, pr }, review);
 }
 
-/** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds. The repo owner's comment counts only on their own PR, and every other approver needs write access. */
-async function approved({ github, context, pr, comments, reviews }, excluded) {
+/** Whether Copilot's latest review that is not a comment approved a PR from a person other than the repo owner, and still holds. */
+async function copilotApprovedContributorPr({ github, context, pr, allReviews }) {
+  if (isOwnerPr(context, pr) || pr.user.type === 'Bot') return false;
+  const latest = (await allReviews()).filter((review) => isCopilotReview(review) && !IGNORED_REVIEW_STATES.includes(review.state)).at(-1);
+  return latest?.state === 'APPROVED' && reviewHolds({ github, context, pr }, latest);
+}
+
+/** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds, or Copilot approved a PR from a person other than the repo owner. The repo owner's comment counts only on their own PR, and every other approver needs write access. */
+async function approved({ github, context, pr, comments, reviews, allReviews }, excluded) {
+  if (await copilotApprovedContributorPr({ github, context, pr, allReviews })) return true;
   const owner = ownerLogin(context.repo);
   const approvals = [...latestReviews(await reviews()).values()].filter(({ state }) => state === 'APPROVED').map((review) => [review.user.login.toLowerCase(), () => reviewHolds({ github, context, pr }, review)]);
   approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr }, created_at)]).filter(([login]) => login !== owner || isOwnerPr(context, pr)));
@@ -215,9 +223,10 @@ async function evaluate({ github, context, core, pr }) {
   }
   let loadedComments, loadedReviews;
   const comments = () => (loadedComments ??= github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pr.number, per_page: 100 }));
-  const reviews = async () => (loadedReviews ??= (await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 })).filter((review) => !isCopilotReview(review)));
+  const allReviews = () => (loadedReviews ??= github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 }));
+  const reviews = async () => (await allReviews()).filter((review) => !isCopilotReview(review));
   const ownerPr = isOwnerPr(context, pr);
-  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews }), (needed) => approved({ github, context, pr, comments, reviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()]), ownerPr);
+  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews }), (needed) => approved({ github, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()]), ownerPr);
   const selfApproves = Boolean(tier?.ownerSelf) && ownerPr;
   if (selfApproves) await assignOwner({ github, context, core, pr });
   const repoOwner = ownerLogin(context.repo);

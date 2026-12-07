@@ -10,14 +10,14 @@ const CODEOWNERS = `*.md @${OWNER}\n/src/*/prompts/**/rules/ @${OWNER} @friend\n
 
 const COPILOT_NO_COMMENTS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true];
 
-function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {} }) {
+function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User' }) {
   reviews = [...(copilotApproved ? [COPILOT_NO_COMMENTS] : []), ...reviews];
   const calls = [];
   const labelCalls = [];
   const requests = [];
   const removals = [];
   const warnings = [];
-  const live = { number: 7, node_id: 'n7', user: { login: author }, labels: labels.map((name) => ({ name })), draft, created_at: createdAt, requested_reviewers: requested.map((login) => ({ login })), requested_teams: [], head: { sha: 'abc', ref: branch, repo: { name: 'r', owner: { login: 'owner' } } }, base: { ref: 'main' } };
+  const live = { number: 7, node_id: 'n7', user: { login: author, type: authorType }, labels: labels.map((name) => ({ name })), draft, created_at: createdAt, requested_reviewers: requested.map((login) => ({ login })), requested_teams: [], head: { sha: 'abc', ref: branch, repo: { name: 'r', owner: { login: 'owner' } } }, base: { ref: 'main' } };
   const github = {
     paginate: async (method, params, map) => (map ? map(await method(params)) : typeof method.items === 'function' ? method.items(params) : method.items),
     rest: {
@@ -387,10 +387,26 @@ test('review:other-human needs an approval from a write collaborator other than 
     ['the owner commenting instead of reviewing', { comments: [[OWNER, 'approved', AFTER]] }, [['pending'], all]],
     ['the owner PR with only the owner comment', { author: OWNER, comments: [[OWNER, 'approved', AFTER]] }, [['pending'], others]],
     ['the owner PR with a collaborator review', { author: OWNER, reviews: [friend], permission: 'write' }, [['success'], []]],
-    ['a Copilot approval', { reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]], permission: 'write' }, [['pending'], all]],
     ['files without review owners', { files: ['README.md'] }, [['pending'], [[7, [OWNER]]]]],
   ]) {
     assert.deepEqual(await outcome({ labels: ['review:other-human'], ...options }), expected, name);
+  }
+});
+
+test('a Copilot approval that still holds meets both human tiers on a contributor PR, but not on the owner PR', async () => {
+  const copilot = (state, commit) => ({ reviews: [['copilot-pull-request-reviewer[bot]', state, true, commit]] });
+  for (const labels of [['review:human'], ['review:other-human']]) {
+    for (const [name, options, expected] of [
+      ['a Copilot approval', copilot('APPROVED'), 'success'],
+      ['a Copilot comment-only review', copilot('COMMENTED'), 'pending'],
+      ['a dismissed Copilot approval', { reviews: [...copilot('APPROVED').reviews, ['copilot-pull-request-reviewer[bot]', 'DISMISSED', true]] }, 'pending'],
+      ['a Copilot approval a push voided', copilot('APPROVED', 'old'), 'pending'],
+      ['a Copilot approval on the owner PR', { author: OWNER, ...copilot('APPROVED') }, 'pending'],
+      ['a Copilot approval on a bot PR', { author: 'Copilot', authorType: 'Bot', ...copilot('APPROVED') }, 'pending'],
+    ]) {
+      const [states] = await outcome({ labels, copilotApproved: false, ...options });
+      assert.deepEqual(states, [expected], `${name} on ${labels}`);
+    }
   }
 });
 
