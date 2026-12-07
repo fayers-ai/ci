@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 
 const script = path.join(__dirname, 'plan.sh');
 
-function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' } }) {
+function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' }, prReadable = true }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-smoke-plan-'));
   const compare = {
     commits: commits.map((message) => ({ commit: { message } })),
@@ -19,7 +19,7 @@ function plan({ event, commits = ['fix: a change'], files = {}, trees = { group:
     `#!/bin/sh
 case "$2" in
 */compare/*) cat '${dir}/compare.json' ;;
-*/pulls/7) echo prhead ;;
+*/pulls/7) ${prReadable ? 'echo prhead' : 'exit 1'} ;;
 */commits/grouphead) echo ${trees.group} ;;
 */commits/prhead) echo ${trees.pr} ;;
 *) exit 1 ;;
@@ -53,6 +53,10 @@ test('a merge group whose tree matches its PR head runs neither job', () => {
 
 test('a merge group whose tree differs from its PR head runs Ubuntu only', () => {
   assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=false\n');
+});
+
+test('a merge group whose PR head cannot be read runs Ubuntu only', () => {
+  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=false\n');
 });
 
 test('a PR runs macOS on a changed macos-test line or recipe header, not a recipe body', () => {
