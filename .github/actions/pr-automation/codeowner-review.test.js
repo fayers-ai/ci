@@ -8,10 +8,10 @@ process.env.REVIEW_OWNERS = '/prompts/ @alice bob';
 
 const CODEOWNERS = `*.md @${OWNER}\n/src/*/prompts/**/rules/ @${OWNER} @friend\n/src/*/prompts/**/skills/ @${OWNER} @friend\n/src/*/prompts/**/skills/pi-help/ @${OWNER}\n/src/*/prompts/**/rules/hooks*.md @${OWNER}\na**b/ @friend\na?c @friend\n`;
 
-const COPILOT_NO_COMMENTS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true];
+const COPILOT_RECOMMENDS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Approval recommended'];
 
 function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User' }) {
-  reviews = [...(copilotApproved ? [COPILOT_NO_COMMENTS] : []), ...reviews];
+  reviews = [...(copilotApproved ? [COPILOT_RECOMMENDS] : []), ...reviews];
   const calls = [];
   const labelCalls = [];
   const requests = [];
@@ -195,7 +195,7 @@ test('a human review does not count as the Copilot review', expect('pending', { 
 test('waits while the PR is a draft', expect('pending', { draft: true }));
 test('a draft PR waits even when Copilot approved and the owner needs no review', expect('pending', { draft: true, copilotApproved: true }));
 test('a stranger PR waiting for the requested Copilot review asks no owner', async () => {
-  const f = copilotHold({ author: 'stranger', requested: ['Copilot'], eventName: 'workflow_run' });
+  const f = copilotHold({ author: 'stranger', requested: ['Copilot'], events: [['review_requested', 'Copilot', new Date().toISOString()]], eventName: 'workflow_run' });
   await gate(f);
   assert.deepEqual([f.calls, f.requests], [[['abc', 'codeowner-review', 'pending']], []]);
 });
@@ -407,6 +407,46 @@ test('a Copilot approval that still holds meets both human tiers on a contributo
       const [states] = await outcome({ labels, copilotApproved: false, ...options });
       assert.deepEqual(states, [expected], `${name} on ${labels}`);
     }
+  }
+});
+
+const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+const [NEEDS, FIX, REVIEW, REQUESTED] = ['Needs an approval from a collaborator other than the author', 'Waiting for the author to address the Copilot review', 'Waiting for a Copilot review of the head', 'Waiting for the requested Copilot review'];
+const described = (f) => {
+  f.github.rest.repos.createCommitStatus = async ({ state, description }) => f.calls.push([state, description]);
+  return f;
+};
+
+test('a contributor PR waits for a fix and a Copilot review of the head before asking a human, until Copilot is silent for 30 minutes', async () => {
+  const copilot = (body, commit) => ({ reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, commit, body]] });
+  const asked = [[7, ['alice', 'bob', OWNER]]];
+  for (const [name, options, expected] of [
+    ['a Copilot review of the head without approval', copilot(''), [[['pending', FIX]], []]],
+    ['an unanswered Copilot review of the head from long ago', { ...copilot(''), suites: [minutesAgo(60)] }, [[['pending', FIX]], []]],
+    ['a Copilot review of the head recommending approval', copilot('### Approval recommended'), [[['pending', NEEDS]], asked]],
+    ['an older Copilot review after a recent push', { ...copilot('', 'old'), suites: [minutesAgo(5)] }, [[['pending', REVIEW]], []]],
+    ['an older Copilot review after a push 31 minutes ago', { ...copilot('', 'old'), suites: [minutesAgo(31)] }, [[['pending', NEEDS]], asked]],
+    ['a recent Copilot review request', { events: [['review_requested', 'Copilot', minutesAgo(5)]] }, [[['pending', REQUESTED]], []]],
+    ['a Copilot review request 31 minutes ago', { events: [['review_requested', 'Copilot', minutesAgo(31)]] }, [[['pending', NEEDS]], asked]],
+    ['the owner PR', { author: OWNER, ...copilot('') }, [[['pending', NEEDS]], [[7, ['alice', 'bob']]]]],
+  ]) {
+    const f = described(tiered({ labels: ['review:other-human'], copilotApproved: false, ...options }));
+    await gate(f);
+    assert.deepEqual([f.calls, f.requests], expected, name);
+  }
+});
+
+test('scheduled recovery asks a human once Copilot is silent for 30 minutes on a contributor PR', async () => {
+  for (const [name, description, events, expected] of [
+    ['a requested review', REQUESTED, [['review_requested', 'Copilot', minutesAgo(31)]], true],
+    ['a review of the head', REVIEW, [['review_requested', 'Copilot', minutesAgo(31)], ['reviewed', 'Copilot']], true],
+    ['a recent request', REQUESTED, [['review_requested', 'Copilot', minutesAgo(5)]], false],
+    ['a recent review request for the head', REVIEW, [['review_requested', 'Copilot', minutesAgo(5)], ['reviewed', 'Copilot']], false],
+  ]) {
+    const f = described(scheduled({ author: 'stranger', files: [OWNED_FILE], labels: ['review:other-human'], copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'old']], events }));
+    f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'pending', description }] } });
+    await recover(f);
+    assert.deepEqual([f.calls, f.requests], expected ? [[['pending', NEEDS]], [[7, ['alice', 'bob', OWNER]]]] : [[], []], name);
   }
 });
 

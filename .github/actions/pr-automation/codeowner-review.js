@@ -1,5 +1,5 @@
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('./sync-project-status.js');
-const { copilotHold, isCopilotReview, copilotWaitAnswered } = require('./copilot-review.js');
+const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver } = require('./copilot-review.js');
 const { syncLabel, labelledByBot, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
@@ -164,7 +164,7 @@ async function ownerReviewHolds({ github, context, pr, reviews }) {
 
 /** Whether Copilot's latest review that is not a comment approved a PR from a person other than the repo owner, and still holds. */
 async function copilotApprovedContributorPr({ github, context, pr, allReviews }) {
-  if (isOwnerPr(context, pr) || pr.user.type === 'Bot') return false;
+  if (!isContributorPr(context, pr)) return false;
   const latest = (await allReviews()).filter((review) => isCopilotReview(review) && !IGNORED_REVIEW_STATES.includes(review.state)).at(-1);
   return latest?.state === 'APPROVED' && reviewHolds({ github, context, pr }, latest);
 }
@@ -241,6 +241,8 @@ async function evaluate({ github, context, core, pr }) {
     await unrequestOwners({ github, context, pr, keep: [] });
     return [state, description, [], undefined];
   }
+  const wait = askOwner && state === 'pending' && (await contributorWait({ github, context, pr, reviews: await allReviews() }));
+  if (wait) return [state, wait, [], undefined];
   const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
   const extraRules = parseCodeOwners(process.env.REVIEW_OWNERS ?? '', repoOwner);
   const excluded = [pr.user.login.toLowerCase(), repoOwner];
@@ -368,7 +370,7 @@ async function recover({ github, context, core }) {
     try {
       const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref: pr.head.sha });
       const status = statuses.find(({ context }) => context === STATUS_CONTEXT);
-      if (await copilotWaitAnswered({ github, context, pr, status })) {
+      if (await copilotWaitOver({ github, context, pr, status })) {
         const [state, description, owners, reviewed] = await setReviewStatus({ github, context, core, pr });
         if (await syncPendingLabel({ github, context, core, pr, state, description })) {
           await syncRequests({ github, context, pr, state, owners, reviewed });

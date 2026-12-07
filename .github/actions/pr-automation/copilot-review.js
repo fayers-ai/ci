@@ -1,5 +1,6 @@
 const { findPullRequest } = require('./sync-project-status.js');
 const { COPILOT_REVIEWER } = require('../../scripts/constants.js');
+const { ownerLogin } = require('./tiers.js');
 
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
 const AGENT_TIER_LABEL = 'review:agent';
@@ -11,6 +12,9 @@ const REQUEST_DELAY_MS = 10000;
 const WAITING = ['pending', 'Waiting for the requested Copilot review'];
 const POLL_MS = 20_000;
 const WAIT_MS = 600_000;
+const ANSWER_WAIT_MS = 30 * 60_000;
+const FIX_WAIT = 'Waiting for the author to address the Copilot review';
+const REVIEW_WAIT = 'Waiting for a Copilot review of the head';
 
 const DISABLE_AUTO_MERGE = `mutation($id: ID!) {
   disablePullRequestAutoMerge(input: {pullRequestId: $id}) {
@@ -22,6 +26,8 @@ const hasAgentLabel = (pr) => pr.labels.some(({ name }) => name === AGENT_TIER_L
 const isCopilot = (user) => COPILOT_LOGINS.includes(user?.login?.toLowerCase());
 const isCopilotReview = (review) => review.is_copilot_code_review || isCopilot(review.user);
 const isCopilotEvent = ({ event, requested_reviewer, user }) => (['review_requested', 'review_request_removed'].includes(event) && isCopilot(requested_reviewer)) || (event === 'reviewed' && isCopilot(user));
+const isContributorPr = (context, pr) => pr.user.type !== 'Bot' && pr.user.login.toLowerCase() !== ownerLogin(context.repo);
+const approves = (review) => review.state === 'APPROVED' || APPROVAL_RECOMMENDED.test(review.body);
 
 async function copilotRequested(github, context, pr) {
   if (pr.requested_reviewers?.some(isCopilot)) {
@@ -32,6 +38,29 @@ async function copilotRequested(github, context, pr) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** When the PR last became ready for a Copilot review: marked ready or reopened, or its head first pushed. */
+async function readyAt(github, context, pr, events) {
+  const suites = await github.paginate(github.rest.checks.listSuitesForRef, { ...context.repo, ref: pr.head.sha, per_page: 100 });
+  const ready = events.findLast(({ event }) => ['ready_for_review', 'reopened'].includes(event))?.created_at ?? pr.created_at;
+  const pushedAt = suites.length ? Math.min(...suites.map(({ created_at }) => Date.parse(created_at))) : 0;
+  return Math.max(Date.parse(ready), pushedAt);
+}
+
+/** Whether Copilot gave no answer for ANSWER_WAIT_MS since the PR became ready or Copilot was last requested. */
+async function copilotSilent(github, context, pr) {
+  const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...context.repo, issue_number: pr.number, per_page: 100 });
+  const requestedAt = Date.parse(events.findLast(({ event, requested_reviewer }) => event === 'review_requested' && isCopilot(requested_reviewer))?.created_at) || 0;
+  return Date.now() - Math.max(await readyAt(github, context, pr, events), requestedAt) >= ANSWER_WAIT_MS;
+}
+
+/** What a contributor PR waits for before a human is asked: the author's fix while Copilot's latest review of the head does not approve, else a Copilot review of the head until Copilot is silent. Null when it waits for nothing. */
+async function contributorWait({ github, context, pr, reviews }) {
+  if (!isContributorPr(context, pr)) return null;
+  const latest = reviews.filter(isCopilotReview).at(-1);
+  if (latest?.commit_id === pr.head.sha) return approves(latest) ? null : FIX_WAIT;
+  return (await copilotSilent(github, context, pr)) ? null : REVIEW_WAIT;
+}
 
 async function copilotHold({ github, context, pr, delay = sleep, setPending }) {
   if (pr.draft) {
@@ -45,13 +74,10 @@ async function copilotHold({ github, context, pr, delay = sleep, setPending }) {
     return [];
   }
   if (await copilotRequested(github, context, pr)) {
-    return WAITING;
+    return isContributorPr(context, pr) && (await copilotSilent(github, context, pr)) ? [] : WAITING;
   }
   const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...context.repo, issue_number: pr.number, per_page: 100 });
-  const suites = await github.paginate(github.rest.checks.listSuitesForRef, { ...context.repo, ref: pr.head.sha, per_page: 100 });
-  const readyAt = events.findLast(({ event }) => ['ready_for_review', 'reopened'].includes(event))?.created_at ?? pr.created_at;
-  const pushedAt = suites.length ? Math.min(...suites.map(({ created_at }) => Date.parse(created_at))) : 0;
-  const remaining = REQUEST_WINDOW_MS - (Date.now() - Math.max(Date.parse(readyAt), pushedAt));
+  const remaining = REQUEST_WINDOW_MS - (Date.now() - (await readyAt(github, context, pr, events)));
   if (!(remaining > 0)) {
     return [];
   }
@@ -120,8 +146,15 @@ async function waitForReview({ github, context, delay = sleep }) {
   return false;
 }
 
-async function copilotWaitAnswered({ github, context, pr, status }) {
-  if (status?.state !== WAITING[0] || status.description !== WAITING[1]) {
+/** Whether a Copilot wait status is over: Copilot answered the request, or stayed silent on a contributor PR. */
+async function copilotWaitOver({ github, context, pr, status }) {
+  if (status?.state !== WAITING[0] || ![WAITING[1], REVIEW_WAIT].includes(status.description)) {
+    return false;
+  }
+  if (isContributorPr(context, pr) && (await copilotSilent(github, context, pr))) {
+    return true;
+  }
+  if (status.description !== WAITING[1]) {
     return false;
   }
   const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
@@ -150,4 +183,4 @@ async function requestReview({ github, context, core }) {
   }
 }
 
-module.exports = { requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, copilotWaitAnswered };
+module.exports = { requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };
