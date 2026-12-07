@@ -400,17 +400,17 @@ test('review:non-owner needs the owner approval and a write collaborator approva
   }
 });
 
-test('a tier label counts when the repo owner added it last, or as review:agent on the owner PR Copilot approved last', async () => {
+test('a tier label counts when the repo owner added it last or approved after it, or as review:agent on the owner PR Copilot approved last', async () => {
   for (const [name, options, expected] of [
-    ['review:agent added by another user', { labelEvents: [['review:agent', 'friend', BEFORE]] }, [['pending'], [[7, ['alice', 'bob', OWNER]]], []]],
+    ...[['approved', [[OWNER, 'APPROVED']], [['success'], [], []]], ['dismissed', [[OWNER, 'APPROVED'], [OWNER, 'DISMISSED']], [['pending'], [[7, ['alice', 'bob', OWNER]]], []]], ['voided by a push', [[OWNER, 'APPROVED', false, 'old', '', AFTER]], [['pending'], [[7, ['alice', 'bob', OWNER]]], []]]].map(([how, reviews, expected]) => [`review:agent added by another user, then the owner approval ${how}`, { labelEvents: [['review:agent', 'friend', BEFORE]], reviews }, expected]),
+    ['review:agent added by another user after the owner approved', { labelEvents: [['review:agent', 'friend', '2020-01-04T00:00:00Z']], reviews: [[OWNER, 'APPROVED']] }, [['pending'], [[7, ['alice', 'bob']]], []]],
     ['review:agent last added by the owner', { labelEvents: [['review:agent', 'friend', BEFORE], ['review:agent', OWNER.toUpperCase(), AFTER]] }, [['success'], [], []]],
     ['review:agent added by automation to the approved owner PR', { author: OWNER, labelEvents: [['review:agent', 'github-actions[bot]', BEFORE]], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['success'], [], []]],
     ['no tier label on the approved owner PR', { author: OWNER, labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['success'], [], [['addLabels', ['review:agent']]]]],
     ['no tier label on the owner PR Copilot approved on an older commit', { author: OWNER, labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true, 'old']] }, [['pending'], [], []]],
     ['no tier label on another author approved PR', { labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['pending'], [], []]],
   ]) {
-    const f = tiered({ labels: ['review:agent'], copilotApproved: false, ...options });
-    await gate(f);
+    const f = tiered({ labels: ['review:agent'], copilotApproved: false, ...options }); await gate(f);
     assert.deepEqual([f.calls.map(([, , state]) => state), f.requests, f.labelCalls.filter(([call, labels]) => call === 'addLabels' && labels.includes('review:agent'))], expected, name);
   }
 });
