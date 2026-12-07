@@ -23,6 +23,11 @@ jobs:
           while read -r id; do
             gh api graphql -f id="$id" -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { clientMutationId } }'
           done
+          gh api graphql -F number="$PR" -f owner="${REPO%/*}" -f name="${REPO#*/}" -f query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated comments(first: 1) { nodes { author { login } } } } } } } }' \
+            --jq ".data.repository.pullRequest.reviewThreads.nodes[] | select((.isResolved | not) and .isOutdated and .comments.nodes[0].author.login == \"${AUTHOR%\[bot\]}\") | .id" |
+          while read -r thread; do
+            gh api graphql -f id="$thread" -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }'
+          done
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
