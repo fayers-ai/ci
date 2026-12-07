@@ -90,7 +90,7 @@ test('an empty automation token skips only its steps, then fails the job', () =>
   const envSteps = steps.filter((step) => /AUTOMATION_TOKEN: \$\{\{ (contains\(fromJSON\('\["closed", "reopened"\]'\), inputs\.event-action\) && inputs\.dependencies-token \|\| )?inputs\.automation-token \}\}/.test(step));
   const fallbackSteps = envSteps.filter((step) => !gated(step));
   assert.equal(envSteps.length - fallbackSteps.length, 1);
-  assert.equal(tokenSteps.length, 8);
+  assert.equal(tokenSteps.length, 9);
   assert.equal(fallbackSteps.length, 4);
   for (const step of tokenSteps) assert.ok(gated(step), step);
   for (const step of fallbackSteps) assert.match(step, /removeClient: process.env.AUTOMATION_TOKEN \? getOctokit\(process.env.AUTOMATION_TOKEN\) : github|getOctokit, token: process.env.AUTOMATION_TOKEN \}/, step);
