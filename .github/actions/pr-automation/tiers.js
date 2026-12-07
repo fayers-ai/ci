@@ -24,7 +24,7 @@ const tierOf = (names) => Object.values(TIERS).findLast(({ label }) => names.inc
 async function tierResult(names, approved, ownerPr = false) {
   const tier = tierOf(names);
   if (!tier) return { state: 'pending', description: NEEDS_TIER_LABEL, tier };
-  if (tier.human && !(await approved(tier))) return { state: 'pending', description: tier.ownerSelf && ownerPr ? `Needs the owner to comment "${approvalComment}" or another collaborator approval` : 'Needs an approval from a collaborator other than the author', tier };
+  if (tier.human && !(await approved(tier))) return { state: 'pending', description: tier.ownerSelf && ownerPr ? `Needs the owner to comment "${approvalComment}", a Copilot approval or another collaborator approval` : 'Needs an approval from a collaborator other than the author', tier };
   return { state: 'success', description: `Review tier ${tier.label.name} met`, tier };
 }
 
