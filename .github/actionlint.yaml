@@ -10,3 +10,7 @@ paths:
   .github/workflows/project-automation.yml:
     ignore:
       - 'invalid activity type "status_changed" for "issues" Webhook event'
+  # shortcut: actionlint 1.7.12 lacks the concurrency queue key, drop this when a release adds it
+  .github/workflows/pr-automation.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

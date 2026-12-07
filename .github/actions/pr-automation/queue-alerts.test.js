@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { raise, requeue, clearRequeue, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT } = require('./queue-alerts.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const { raise, requeue, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSING_ALERT } = require('./queue-alerts.js');
 
 const repo = { owner: 'o', repo: 'r' };
 const core = { info: () => {}, warning: () => {} };
@@ -49,37 +51,44 @@ test('raise opens one alert issue, then comments once per marker', async () => {
   assert.deepEqual(open.calls, [['comment', 5, 'b\n\n<!-- m3 -->']]);
 });
 
-const releasePr = (labels, extra = {}) => ({ number: 7, node_id: 'PR_7', state: 'open', head: { sha: 'abc' }, labels: labels.map((name) => ({ name })), ...extra });
+const releasePr = (labels, extra = {}) => ({ number: 7, node_id: 'PR_7', state: 'open', head: { sha: 'abc' }, mergeable: true, labels: labels.map((name) => ({ name })), ...extra });
 const queued = (pr, options = {}) => client({ pulls: [pr], ...options });
-const dequeued = (pr, reason = 'failed_checks') => ({ repo, payload: { action: 'dequeued', reason, pull_request: pr } });
+const dequeued = (pr, reason = 'failed_checks') => ({ repo, payload: { action: 'dequeued', reason, run_id: 2, pull_request: pr } });
+const kinds = (calls) => calls.map(([kind]) => kind);
+const BOT = { login: 'bot[bot]', type: 'Bot' };
+const marked = (sha, user = BOT, run = 1) => [{ issue: 7, user, body: `<!-- queue-requeue ${sha} ${run} -->` }];
 
-test('a release PR that leaves the merge queue gets auto-merge back once, then an alert', async () => {
+test('a release PR that leaves the merge queue gets auto-merge back once per head, then an alert', async () => {
   const first = queued(releasePr(['autorelease: pending']));
   await requeue({ github: first.github, context: dequeued(releasePr(['autorelease: pending'])), core });
-  assert.deepEqual(first.calls, [['label', 'queue:requeued'], ['graphql', 'PR_7']]);
+  assert.deepEqual(kinds(first.calls), ['graphql', 'comment']);
+  assert.match(first.calls[1][2], /<!-- queue-requeue abc 2 -->/);
 
-  const again = queued(releasePr(['autorelease: pending', 'queue:requeued']));
-  await requeue({ github: again.github, context: dequeued(releasePr(['autorelease: pending', 'queue:requeued'])), core });
+  const again = queued(releasePr(['autorelease: pending']), { comments: marked('abc') });
+  await requeue({ github: again.github, context: dequeued(releasePr(['autorelease: pending'])), core });
   assert.deepEqual(again.calls.map(([kind, title]) => [kind, title]), [['create', RELEASE_ALERT]]);
   assert.match(again.calls[0][2], /#7/);
+
+  const moved = queued(releasePr(['autorelease: pending']), { comments: marked('old') });
+  await requeue({ github: moved.github, context: dequeued(releasePr(['autorelease: pending'])), core });
+  assert.deepEqual(kinds(moved.calls), ['graphql', 'comment']);
+
+  const rerun = queued(releasePr(['autorelease: pending']), { comments: marked('abc', BOT, 2) });
+  await requeue({ github: rerun.github, context: dequeued(releasePr(['autorelease: pending'])), core });
+  assert.deepEqual(rerun.calls, []);
 });
 
-test('a new head on a retried release PR clears the mark, so the new head gets a retry', async () => {
-  const moved = client();
-  const pr = releasePr(['autorelease: pending', 'queue:requeued'], { head: { sha: 'new' } });
-  await clearRequeue({ github: moved.github, context: { repo, payload: { action: 'synchronize', pull_request: pr } } });
-  assert.deepEqual(moved.calls, [['unlabel', 'queue:requeued']]);
-
-  const unmarked = client();
-  await clearRequeue({ github: unmarked.github, context: { repo, payload: { action: 'synchronize', pull_request: releasePr(['autorelease: pending']) } } });
-  assert.deepEqual(unmarked.calls, []);
+test('a retry mark counts only when automation wrote it', async () => {
+  const { github, calls } = queued(releasePr(['area']), { comments: marked('abc', { login: 'someone', type: 'User' }) });
+  await requeue({ github, context: dequeued(releasePr(['area'])), core });
+  assert.deepEqual(kinds(calls), ['graphql', 'comment']);
 });
 
 test('a release PR retries after failed or timed out checks, in any case', async () => {
   for (const reason of ['FAILED_CHECKS', 'checks_timed_out']) {
     const { github, calls } = queued(releasePr(['autorelease: pending']));
     await requeue({ github, context: dequeued(releasePr(['autorelease: pending']), reason), core });
-    assert.deepEqual(calls, [['label', 'queue:requeued'], ['graphql', 'PR_7']], reason);
+    assert.deepEqual(kinds(calls), ['graphql', 'comment'], reason);
   }
 });
 
@@ -94,28 +103,29 @@ test('a release PR that left the queue for any other reason is left alone', asyn
 test('a release PR alerts when auto-merge cannot be turned back on', async () => {
   const { github, calls } = queued(releasePr(['autorelease: pending']), { graphql: async () => { throw new Error('nope'); } });
   await requeue({ github, context: dequeued(releasePr(['autorelease: pending'])), core });
-  assert.deepEqual(calls.map(([kind]) => kind), ['label', 'create']);
-  assert.match(calls[1][2], /nope/);
+  assert.deepEqual(kinds(calls), ['create']);
+  assert.match(calls[0][2], /nope/);
 });
 
 test('any other PR that leaves the merge queue gets auto-merge back once per head, then an alert', async () => {
   const first = queued(releasePr(['review:agent']));
   await requeue({ github: first.github, context: dequeued(releasePr(['review:agent'])), core });
-  assert.deepEqual(first.calls, [['label', 'queue:requeued'], ['graphql', 'PR_7']]);
+  assert.deepEqual(kinds(first.calls), ['graphql', 'comment']);
 
-  const again = queued(releasePr(['review:agent', 'queue:requeued']));
-  await requeue({ github: again.github, context: dequeued(releasePr(['review:agent', 'queue:requeued'])), core });
+  const again = queued(releasePr(['review:agent']), { comments: marked('abc') });
+  await requeue({ github: again.github, context: dequeued(releasePr(['review:agent'])), core });
   assert.deepEqual(again.calls.map(([kind, title]) => [kind, title]), [['create', QUEUE_ALERT]]);
   assert.match(again.calls[0][2], /#7/);
 });
 
-test('a dequeued PR that is now merged, closed, blocked, draft, conflicting or on a new head is left alone', async () => {
+test('a dequeued PR that is now merged, closed, blocked, draft, conflicting, not yet known to be mergeable or on a new head is left alone', async () => {
   for (const live of [
     releasePr(['autorelease: pending'], { state: 'closed', merged: true }),
     releasePr(['autorelease: pending', 'blocked:checks']),
     releasePr(['area', 'blocked:changes-requested']),
     releasePr(['area'], { draft: true }),
     releasePr(['area'], { mergeable: false }),
+    releasePr(['area'], { mergeable: null }),
     releasePr(['area'], { head: { sha: 'new' } }),
   ]) {
     const { github, calls } = queued(live);
@@ -124,30 +134,23 @@ test('a dequeued PR that is now merged, closed, blocked, draft, conflicting or o
   }
 });
 
-test('a retry turns auto-merge on only for the dequeued head, and drops its mark when the head moved meanwhile', async () => {
+test('a retry turns auto-merge on only for the dequeued head, and raises no alert when the head moved meanwhile', async () => {
   const heads = [];
-  const graphql = async (_query, { head }) => heads.push(head);
-  const moved = queued(releasePr(['area']), { graphql });
-  moved.github.rest.pulls.get = async () => ({ data: releasePr(['area'], { head: { sha: heads.length ? 'new' : 'abc' } }) });
-  await requeue({ github: moved.github, context: dequeued(releasePr(['area'])), core });
-  assert.deepEqual(heads, ['abc']);
-  assert.deepEqual(moved.calls, [['label', 'queue:requeued'], ['unlabel', 'queue:requeued']]);
-
-  const refused = queued(releasePr(['area']), { graphql: async () => { throw new Error('head moved'); } });
-  refused.github.rest.pulls.get = async () => ({ data: releasePr(['area'], { head: { sha: refused.calls.length ? 'new' : 'abc' } }) });
+  const refused = queued(releasePr(['area']), { graphql: async (_query, { head }) => { heads.push(head); throw new Error('head moved'); } });
+  refused.github.rest.pulls.get = async () => ({ data: releasePr(['area'], { head: { sha: heads.length ? 'new' : 'abc' } }) });
   await requeue({ github: refused.github, context: dequeued(releasePr(['area'])), core });
-  assert.deepEqual(refused.calls, [['label', 'queue:requeued'], ['unlabel', 'queue:requeued']]);
+  assert.deepEqual(heads, ['abc']);
+  assert.deepEqual(refused.calls, []);
 });
 
-test('the old autorelease: requeued mark counts as a retry, and a new head clears it', async () => {
-  const old = releasePr(['autorelease: pending', 'autorelease: requeued']);
-  const again = queued(old);
-  await requeue({ github: again.github, context: dequeued(old), core });
-  assert.deepEqual(again.calls.map(([kind, title]) => [kind, title]), [['create', RELEASE_ALERT]]);
-
-  const moved = client();
-  await clearRequeue({ github: moved.github, context: { repo, payload: { action: 'synchronize', pull_request: old } } });
-  assert.deepEqual(moved.calls, [['unlabel', 'autorelease: requeued']]);
+test('every run for one PR waits in one queue, so dequeue runs never overlap', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '..', 'workflows', 'pr-automation.yml'), 'utf8');
+  const job = workflow.split('\n  automate:\n')[1].split('\n    steps:\n')[0];
+  assert.match(job, /\n    concurrency:\n      group: pr-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| needs\.fork-pr\.outputs\.number \|\| github\.event\.pull_request\.number \|\| github\.event\.issue\.number \|\| github\.run_id \}\}\n      queue: max\n/);
+  assert.doesNotMatch(job, /cancel-in-progress/);
+  const fork = workflow.split('\n  fork-pr:\n')[1].split('\n  automate:\n')[0];
+  assert.match(fork, /gh api "repos\/\$HEAD_REPO\/commits\/\$HEAD_SHA\/pulls"/);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8'), /clearRequeue/);
 });
 
 const HOUR = 60 * 60 * 1000;
