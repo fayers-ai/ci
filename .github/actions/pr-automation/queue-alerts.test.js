@@ -7,7 +7,7 @@ const { raise, requeue, alertMissingStatuses, RELEASE_ALERT, QUEUE_ALERT, MISSIN
 const repo = { owner: 'o', repo: 'r' };
 const core = { info: () => {}, warning: () => {} };
 
-function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}, commits = {}, required = [], pulls = [], graphql } = {}) {
+function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}, commits = {}, required = [], pulls = [], workflowRuns = [], graphql } = {}) {
   const calls = [];
   const github = {
     paginate: async (endpoint, options) => ({
@@ -16,6 +16,7 @@ function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}
       prs: () => prs,
       statuses: () => statuses[options.ref] ?? [],
       runs: () => runs[options.ref] ?? [],
+      workflowRuns: () => workflowRuns,
       rules: () => [{ type: 'required_status_checks', parameters: { required_status_checks: required.map((context) => ({ context })) } }],
     })[endpoint](),
     graphql: graphql ?? (async (_query, variables) => calls.push(['graphql', variables.id])),
@@ -35,6 +36,7 @@ function client({ issues = [], comments = [], prs = [], statuses = {}, runs = {}
         getCommit: async ({ ref }) => ({ data: { commit: { committer: { date: commits[ref] } } } }),
       },
       checks: { listForRef: 'runs' },
+      actions: { listWorkflowRunsForRepo: 'workflowRuns' },
     },
   };
   return { github, calls };
@@ -51,7 +53,7 @@ test('raise opens one alert issue, then comments once per marker', async () => {
   assert.deepEqual(open.calls, [['comment', 5, 'b\n\n<!-- m3 -->']]);
 });
 
-const releasePr = (labels, extra = {}) => ({ number: 7, node_id: 'PR_7', state: 'open', head: { sha: 'abc' }, mergeable: true, labels: labels.map((name) => ({ name })), ...extra });
+const releasePr = (labels, extra = {}) => ({ number: 7, node_id: 'PR_7', state: 'open', base: { ref: 'main' }, head: { sha: 'abc' }, mergeable: true, labels: labels.map((name) => ({ name })), ...extra });
 const queued = (pr, options = {}) => client({ pulls: [pr], ...options });
 const dequeued = (pr, reason = 'failed_checks') => ({ repo, payload: { action: 'dequeued', reason, run_id: 2, pull_request: pr } });
 const kinds = (calls) => calls.map(([kind]) => kind);
@@ -116,6 +118,49 @@ test('any other PR that leaves the merge queue gets auto-merge back once per hea
   await requeue({ github: again.github, context: dequeued(releasePr(['review:agent'])), core });
   assert.deepEqual(again.calls.map(([kind, title]) => [kind, title]), [['create', QUEUE_ALERT]]);
   assert.match(again.calls[0][2], /#7/);
+});
+
+const queueRun = (id, sha = 'q1', number = 7) => ({ id, head_sha: sha, head_branch: `gh-readonly-queue/main/pr-${number}-${sha}` });
+const check = (conclusion) => ({ status: conclusion ? 'completed' : 'in_progress', conclusion });
+const group = (...conclusions) => ({ workflowRuns: [queueRun(6), queueRun(1, 'old'), queueRun(9, 'q9', 8)], runs: { q1: conclusions.map(check), old: [check('failure')], q9: [check('failure')] } });
+const marks = (count) => Array.from({ length: count }, (_, run) => marked('abc', BOT, run + 10)[0]);
+const basePr = (extra) => releasePr(['area'], extra);
+
+test('a PR whose merge queue run was cancelled gets auto-merge back up to 3 times per head, then an alert', async () => {
+  for (const count of [0, 2]) {
+    const { github, calls } = queued(basePr(), { ...group('success', 'cancelled', null), comments: marks(count) });
+    await requeue({ github, context: dequeued(basePr()), core });
+    assert.deepEqual(kinds(calls), ['graphql', 'comment'], String(count));
+    assert.match(calls[1][2], new RegExp(`try ${count + 1} of 3, as its run was cancelled`));
+  }
+  const { github, calls } = queued(basePr(), { ...group('cancelled'), comments: marks(3) });
+  await requeue({ github, context: dequeued(basePr()), core });
+  assert.deepEqual(kinds(calls), ['create']);
+  assert.match(calls[0][2], /after 3 retries/);
+});
+
+test('a queue timeout with unfinished and no failed checks counts as cancelled, and a failed check retries once', async () => {
+  const timedOut = queued(basePr(), { ...group(null, 'success'), comments: marks(1) });
+  await requeue({ github: timedOut.github, context: dequeued(basePr(), 'checks_timed_out'), core });
+  assert.deepEqual(kinds(timedOut.calls), ['graphql', 'comment']);
+
+  for (const [options, reason] of [
+    [group('cancelled', 'failure', null), 'failed_checks'],
+    [group('cancelled', 'startup_failure'), 'checks_timed_out'],
+    [group(null), 'failed_checks'],
+    [{}, 'checks_timed_out'],
+  ]) {
+    const failed = queued(basePr(), { ...options, comments: marks(1) });
+    await requeue({ github: failed.github, context: dequeued(basePr(), reason), core });
+    assert.deepEqual(kinds(failed.calls), ['create'], JSON.stringify({ options, reason }));
+    assert.match(failed.calls[0][2], /after 1 retry\./);
+  }
+});
+
+test('the alert counts the retries already spent on the head', async () => {
+  const { github, calls } = queued(basePr(), { ...group('failure'), comments: marks(2) });
+  await requeue({ github, context: dequeued(basePr()), core });
+  assert.match(calls[0][2], /after 2 retries\./);
 });
 
 test('a dequeued PR that is now merged, closed, blocked, draft, conflicting, not yet known to be mergeable or on a new head is left alone', async () => {
