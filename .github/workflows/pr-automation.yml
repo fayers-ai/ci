@@ -35,9 +35,28 @@ on:
         required: false
 
 jobs:
-  automate:
-    if: (github.event_name != 'repository_dispatch' || github.event.action == 'dependencies-recheck') && !startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/') && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.event != 'push' && (github.event_name != 'issue_comment' || github.event.issue.pull_request)
+  fork-pr:
+    if: github.event_name == 'workflow_run' && !github.event.workflow_run.pull_requests[0] && github.event.workflow_run.event != 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.find.outputs.number }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: echo "number=$(gh api "repos/$HEAD_REPO/commits/$HEAD_SHA/pulls" --jq "map(select(.base.repo.full_name == \"$GITHUB_REPOSITORY\"))[0].number // empty" || true)" >> "$GITHUB_OUTPUT"
+  automate:
+    needs: fork-pr
+    if: "!cancelled() && (github.event_name != 'repository_dispatch' || github.event.action == 'dependencies-recheck') && !startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/') && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.event != 'push' && (github.event_name != 'issue_comment' || github.event.issue.pull_request)"
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pr-${{ github.repository }}-${{ github.event.workflow_run.pull_requests[0].number || needs.fork-pr.outputs.number || github.event.pull_request.number || github.event.issue.number || github.run_id }}
+      queue: max
     permissions:
       actions: read
       checks: read

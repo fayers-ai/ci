@@ -174,7 +174,7 @@ runs:
           await passMergeGroup({ github, context, core })
 
     - name: Remove a blocked PR from the merge queue
-      if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && inputs.event-action == 'labeled'
+      if: inputs.automation-token != '' && inputs.pr-number != '' && inputs.event-action != 'closed'
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -199,20 +199,6 @@ runs:
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { requeue } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
           await requeue({ github, context, core })
-
-    - name: Clear the requeue mark of a PR whose head moved
-      if: inputs.event-name == 'pull_request' && inputs.event-action == 'synchronize'
-      continue-on-error: true
-      uses: actions/github-script@v9
-      env:
-        ACTION_PATH: ${{ github.action_path }}
-      with:
-        retries: 3
-        github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
-          const { clearRequeue } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
-          await clearRequeue({ github, context })
 
     - name: Alert on auto-merge PRs missing a required status
       if: inputs.automation-token != '' && inputs.event-name == 'schedule'

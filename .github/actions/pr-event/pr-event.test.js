@@ -41,7 +41,7 @@ function setup({ event, pr = {}, run = {} } = {}) {
 const saved = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 test('a recorded PR event becomes a pull_request event with the PR fetched from the API', async () => {
-  const s = setup({ event: { number: 7, action: 'labeled', label: { name: 'review:agent' }, requested_reviewer: null, requested_team: null } });
+  const s = setup({ event: { number: 7, action: 'labeled', label: { name: 'review:agent' }, requested_reviewer: null, requested_team: null }, run: { id: 99 } });
   await s.run();
   assert.deepEqual(s.calls, [{ ...repo, pull_number: 7 }]);
   assert.deepEqual(s.outputs, { name: 'pull_request', action: 'labeled', number: '7' });
@@ -50,6 +50,7 @@ test('a recorded PR event becomes a pull_request event with the PR fetched from 
   assert.equal(payload.pull_request.labels[0].name, 'review:agent');
   assert.deepEqual(payload.label, { name: 'review:agent' });
   assert.deepEqual(payload.repository, { full_name: 'fayers-ai/prompts' });
+  assert.equal(payload.run_id, 99);
 });
 
 test('only the allowed fields of the record reach the payload', async () => {

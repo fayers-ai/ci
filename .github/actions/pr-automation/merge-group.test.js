@@ -49,25 +49,38 @@ test('a merge group whose PR cannot be read gets no passing status', async () =>
   await assert.rejects(run(QUEUE_REF, { getPr: async () => { throw new Error('boom'); } }), /boom/);
 });
 
-function queueClient(isInMergeQueue, calls) {
+function queueClient(isInMergeQueue, calls, { labels = [], autoMergeRequest = null } = {}) {
   return { graphql: async (query, variables) => {
-    calls.push(query.includes('dequeuePullRequest') ? ['dequeue', variables.id] : ['read', variables.number]);
-    return { repository: { pullRequest: { id: 'PR_1', isInMergeQueue } } };
+    const call = ['dequeuePullRequest', 'disablePullRequestAutoMerge'].find((name) => query.includes(name));
+    calls.push(call ? [call, variables.id] : ['read', variables.number]);
+    return { repository: { pullRequest: { id: 'PR_1', isInMergeQueue, autoMergeRequest, labels: { nodes: labels.map((name) => ({ name })) } } } };
   } };
 }
 
-test('a blocked label removes a queued PR from the merge queue', async () => {
-  for (const [label, isInMergeQueue, dequeued] of [['blocked:checks', true, true], ['blocked:checks', false, false], ['area', true, false]]) {
+test('any PR event removes a PR with a live blocked label from the merge queue, and only a labeled event adding one turns off pending auto-merge', async () => {
+  const autoMerge = { enabledAt: '2026-12-07T00:00:00Z' };
+  const userLabel = { action: 'labeled', label: { name: 'blocked:wait' } };
+  for (const [labels, isInMergeQueue, autoMergeRequest, call, event = { action: 'synchronize' }] of [
+    [['blocked:checks'], true, autoMerge, 'dequeuePullRequest'],
+    [['area', 'blocked:wait'], false, autoMerge, 'disablePullRequestAutoMerge', userLabel],
+    [['area', 'blocked:wait'], false, autoMerge, undefined, { action: 'labeled', label: { name: 'area' } }],
+    [['blocked:checks'], false, autoMerge, undefined],
+    [['blocked:checks'], false, null, undefined],
+    [['area'], true, autoMerge, undefined],
+  ]) {
     const calls = [];
-    const context = { repo: { owner: 'o', repo: 'r' }, payload: { label: { name: label }, pull_request: { number: 1 } } };
-    await dequeueBlocked({ github: queueClient(isInMergeQueue, calls), context, core: { info: () => {} } });
-    assert.equal(calls.some(([call]) => call === 'dequeue'), dequeued);
+    const context = { repo: { owner: 'o', repo: 'r' }, payload: { ...event, pull_request: { number: 1 } } };
+    await dequeueBlocked({ github: queueClient(isInMergeQueue, calls, { labels, autoMergeRequest }), context, core: { info: () => {} } });
+    assert.deepEqual(calls.slice(1), call ? [[call, 'PR_1']] : [], JSON.stringify(labels));
   }
 });
 
-test('a blocked label that automation adds removes the queued PR with the automation client', async () => {
+test('a blocked label that automation adds removes the queued PR with the automation client, and leaves pending auto-merge on', async () => {
+  const pending = [];
+  await syncLabel({ github: { rest: { issues: { createLabel: async () => {}, addLabels: async () => {} } } }, removeClient: queueClient(false, pending, { autoMergeRequest: { enabledAt: 'x' } }), core: { info: () => {}, warning: () => {} }, target: { owner: 'o', repo: 'r', issue_number: 1 }, names: [], label: CHANGES_REQUESTED_LABEL, active: true });
+  assert.deepEqual(pending, [['read', 1]]);
   const calls = [];
   const github = { rest: { issues: { createLabel: async () => {}, addLabels: async () => calls.push(['label']) } } };
   await syncLabel({ github, removeClient: queueClient(true, calls), core: { info: () => {}, warning: () => {} }, target: { owner: 'o', repo: 'r', issue_number: 1 }, names: [], label: CHANGES_REQUESTED_LABEL, active: true });
-  assert.deepEqual(calls, [['label'], ['read', 1], ['dequeue', 'PR_1']]);
+  assert.deepEqual(calls, [['label'], ['read', 1], ['dequeuePullRequest', 'PR_1']]);
 });
