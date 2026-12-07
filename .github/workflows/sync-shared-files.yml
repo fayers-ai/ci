@@ -91,6 +91,7 @@ jobs:
           token: ${{ steps.releaser.outputs.token }}
           path: target
           branch: bot/shared-files
+          labels: review:agent
           delete-branch: true
           commit-message: 'ci(sync): sync shared files from ${{ github.event.repository.name }}'
           title: 'ci(sync): sync shared files from ${{ github.event.repository.name }}'
