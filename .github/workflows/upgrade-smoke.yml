@@ -21,7 +21,8 @@ concurrency:
 jobs:
   upgrade-smoke:
     name: upgrade-smoke (ubuntu-latest)
-    if: github.head_ref != 'release-please--branches--main'
+    needs: plan
+    if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.ubuntu != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: &permissions
@@ -219,48 +220,41 @@ jobs:
             exit 1
           fi
 
-  macos-check:
-    if: contains(fromJSON('["merge_group", "pull_request"]'), github.event_name) && github.head_ref != 'release-please--branches--main'
+  plan:
+    if: github.head_ref != 'release-please--branches--main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
-      run: ${{ steps.check.outputs.run }}
+      ubuntu: ${{ steps.plan.outputs.ubuntu }}
+      macos: ${{ steps.plan.outputs.macos }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - id: check
-        name: Run in every merge group, or on a PR change to the macOS tests
+      - id: plan
+        name: Pick the jobs to run
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
           RECIPES: ${{ inputs.macos-test }}
+          REPO: ${{ github.repository }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_REPO: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
         run: |
-          changed() {
-            if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
-              return
-            fi
-            CALLER="${WORKFLOW_REF#*/*/}"
-            CALLER="${CALLER%%@*}"
-            git diff -U0 "$BASE_SHA...$HEAD_SHA" -- "$CALLER" | grep -q '^[-+].*macos-test:' && return
-            read -ra recipes <<< "$RECIPES"
-            for recipe in "${recipes[@]}"; do
-              git diff -U0 "$BASE_SHA...$HEAD_SHA" -- justfile | grep -Eq "^[-+]${recipe}[ :]" && return
-            done
-            return 1
-          }
-          if changed; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          CALLER="${WORKFLOW_REF#*/*/}"
+          export CALLER="${CALLER%%@*}"
+          curl -fsSL "https://raw.githubusercontent.com/$WORKFLOW_REPO/$WORKFLOW_SHA/.github/scripts/upgrade-smoke/plan.sh" -o "$RUNNER_TEMP/upgrade-smoke-plan.sh"
+          sh "$RUNNER_TEMP/upgrade-smoke-plan.sh" > "$RUNNER_TEMP/plan"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan"
 
   upgrade-smoke-macos:
     name: upgrade-smoke (macos-latest)
-    needs: macos-check
-    if: needs.macos-check.outputs.run == 'true'
+    needs: plan
+    if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 30
     permissions: *permissions
