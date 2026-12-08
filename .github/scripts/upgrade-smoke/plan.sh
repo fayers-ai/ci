@@ -3,6 +3,7 @@
 # A merge group with a release commit runs both. Any other merge group runs neither when its tree
 # matches the head of its PR, which passed the same checks, else runs Ubuntu only.
 # A PR runs Ubuntu, and macOS too on a change to the caller's macos-test line or a $RECIPES recipe header.
+# A push runs both.
 # Reads $EVENT, $REPO, $BASE_SHA, $HEAD_SHA, $GROUP_REF, $CALLER and $RECIPES.
 set -eu
 compare() { diff="$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA")"; }
@@ -34,6 +35,9 @@ pull_request)
             fi
         done
     fi
+    ;;
+push)
+    macos=true
     ;;
 esac
 echo "ubuntu=$ubuntu"
