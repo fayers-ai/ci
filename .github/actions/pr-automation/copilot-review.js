@@ -6,6 +6,7 @@ const { ensureLabel, addLabels, removeLabel } = require('./label-pr.js');
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
 const AGENT_TIER_LABEL = 'review:agent';
 const LOCAL_REVIEW_CONTEXT = 'local-review';
+const LOCAL_REVIEW_LOOKBACK = 10;
 
 const APPROVAL_RECOMMENDED = /^### .*Approval recommended/m;
 const HOLD_MARKER = 'copilot-review-hold';
@@ -225,10 +226,32 @@ async function demoteHumanTier({ github, context, core, pr, names, target }) {
   return [...names.filter((name) => name !== human.name), agent.name];
 }
 
-/** Whether the PR head has a `local-review` success status, which `llm-prompts contribute ready` posts after a clean local review loop. */
-async function localReviewed({ github, context, pr }) {
-  const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref: pr.head.sha });
+/** Whether the commit has a `local-review` success status, which `llm-prompts contribute ready` posts after a clean local review loop. */
+async function hasLocalReview(github, context, ref) {
+  let statuses;
+  try {
+    ({ data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref }));
+  } catch (error) {
+    if (error.status) return false;
+    throw error;
+  }
   return statuses.some((status) => status.context === LOCAL_REVIEW_CONTEXT && status.state === 'success');
+}
+
+/** Whether the PR head, or with `kept` the latest of up to `LOCAL_REVIEW_LOOKBACK` distinct earlier heads whose diff every branch move since kept, has a `local-review` success status. */
+async function localReviewed({ github, context, pr, kept = false }) {
+  if (await hasLocalReview(github, context, pr.head.sha)) return true;
+  if (!kept) return false;
+  const { headChain, diffKept } = require('./codeowner-review.js');
+  const moves = (await headChain(github, pr))?.moves ?? [];
+  const checked = new Set([pr.head.sha]);
+  for (let index = moves.length - 1; index >= 0 && checked.size <= LOCAL_REVIEW_LOOKBACK; index--) {
+    const { before, activity_type } = moves[index];
+    if (activity_type === 'branch_creation' || checked.has(before)) continue;
+    checked.add(before);
+    if (await hasLocalReview(github, context, before)) return diffKept(github, context, pr, moves.slice(index));
+  }
+  return false;
 }
 
 module.exports = { approves, isOwnerPr, copilotApprovedOwnerPr, demoteHumanTier, localReviewed, requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };

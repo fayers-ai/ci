@@ -32,9 +32,13 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
           return { data: { content: Buffer.from(codeowners).toString('base64'), path, ref } };
         },
         createCommitStatus: async ({ sha, context, state }) => calls.push([sha, context, state]),
-        getCombinedStatusForRef: async () => ({ data: { statuses: localReview ? [{ context: 'local-review', state: localReview }] : [] } }),
+        getCombinedStatusForRef: async ({ ref }) => {
+          if (/^0+$/.test(ref)) throw Object.assign(new Error('No commit found'), { status: 422 });
+          const state = typeof localReview === 'object' ? localReview?.[ref] : localReview;
+          return { data: { statuses: state ? [{ context: 'local-review', state }] : [] } };
+        },
         getCollaboratorPermissionLevel: async ({ username }) => ({ data: { permission: collaborators[username] ?? permission } }),
-        listActivities: { items: ({ owner, repo, ref, activity_type }) => (owner === 'owner' && repo === 'r' && ref === branch && !activity_type ? activities.map(([after, timestamp, type = 'push', before]) => ({ before, after, timestamp, activity_type: type })) : []) },
+        listActivities: async ({ owner, repo, ref, activity_type }) => ({ data: owner === 'owner' && repo === 'r' && ref === branch && !activity_type ? activities.map(([after, timestamp, type = 'push', before]) => ({ before, after, timestamp, activity_type: type })) : [] }),
         compareCommitsWithBasehead: async ({ owner, repo, basehead }) => {
           const [base, sha] = basehead.split('...');
           const files = diffs[base === 'main' ? sha : basehead];
@@ -306,6 +310,19 @@ test('review:agent without a local-review success on the head needs a human appr
   assert.deepEqual(f.labelCalls.filter(([call]) => call === 'addLabels').flatMap(([, labels]) => labels).filter((label) => label.startsWith('review:')), []);
 });
 
+test('review:agent keeps its tier with a local-review success on an earlier head when the rebase since kept the diff', async () => {
+  const activities = [['old', BEFORE, 'branch_creation', '0'.repeat(40)], ['abc', PUSHED, 'force_push', 'old']];
+  for (const [name, diffs, expected, localReview = { old: 'success' }] of [
+    ['kept', { abc: KEPT_DIFF, old: KEPT_DIFF }, 'success'],
+    ['changed', { abc: [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@\n+c' }], old: KEPT_DIFF }, 'pending'],
+    ['never reviewed', { abc: KEPT_DIFF, old: KEPT_DIFF }, 'pending', {}],
+  ]) {
+    const f = tiered({ labels: ['review:agent'], activities, localReview, diffs });
+    await gate(f);
+    assert.deepEqual(f.calls, [['abc', 'codeowner-review', expected]], name);
+  }
+});
+
 test('review:human passes on the owner approved comment, ignoring case and spaces, and requests no one', async () => {
   assert.deepEqual(await outcome({ author: OWNER, labels: ['review:human'], comments: [[OWNER.toUpperCase(), ' Approved\n', AFTER]], ...COPILOT_CHANGES }), [['success'], []]);
 });
@@ -407,6 +424,58 @@ test('an owner approved comment before a rebase that kept the diff still holds',
   const diff = [{ filename: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n+b' }];
   const options = { author: OWNER, labels: ['review:human'], comments: [[OWNER, 'approved', BEFORE]], activities: [['abc', PUSHED, 'force_push', 'old']], diffs: { abc: diff, old: diff }, ...COPILOT_CHANGES };
   assert.deepEqual(await outcome(options), [['success'], []]);
+});
+
+test('an owner approved comment does not hold over a merge into the head or a gap in the branch moves', async () => {
+  const [EARLY, MERGED] = ['2019-12-31T00:00:00Z', '2020-01-01T12:00:00Z'];
+  const changed = [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@\n+c' }];
+  const options = { author: OWNER, labels: ['review:human'], comments: [[OWNER, 'approved', BEFORE]], diffs: { old: KEPT_DIFF, mid: changed, abc: changed }, ...COPILOT_CHANGES };
+  for (const [name, activities] of [
+    ['a merge', [['old', EARLY, 'push', 'x'], ['mid', MERGED, 'pr_merge', 'old'], ['abc', PUSHED, 'push', 'mid']]],
+    ['a gap', [['old', EARLY, 'push', 'x'], ['abc', PUSHED, 'push', 'mid']]],
+  ]) assert.deepEqual(await outcome({ ...options, activities }), [['pending'], []], name);
+});
+
+test('a review on an older head does not hold when the push moved the same edit elsewhere in the file or changed its final newline', async () => {
+  const at = (header, before, after) => [{ filename: 'README.md', status: 'modified', patch: `${header}\n ${before}\n+x\n ${after}` }];
+  for (const [name, abc, expected] of [
+    ['moved', at('@@ -7,2 +7,3 @@', 'c', 'd'), 'pending'],
+    ['shifted', at('@@ -9,2 +9,3 @@', 'a', 'b'), 'success'],
+    ['final newline', [{ ...at('@@ -1,2 +1,3 @@', 'a', 'b')[0], patch: `${at('@@ -1,2 +1,3 @@', 'a', 'b')[0].patch}\n\\ No newline at end of file` }], 'pending'],
+  ]) {
+    const f = tiered({ labels: ['review:human'], activities: [['abc', PUSHED]], reviews: [[OWNER, 'APPROVED', false, 'old', '', AFTER]], diffs: { old: at('@@ -1,2 +1,3 @@', 'a', 'b'), abc } });
+    await gate(f);
+    assert.deepEqual(f.calls.map(([, , state]) => state), [expected], name);
+  }
+});
+
+test('review:agent falls back to review:human when an earlier-head lookup fails', async () => {
+  const activities = [['old', BEFORE, 'branch_creation', '0'.repeat(40)], ['abc', PUSHED, 'force_push', 'old']];
+  for (const [name, method, ref] of [['activities', 'listActivities'], ['statuses', 'getCombinedStatusForRef', 'old']]) {
+    const f = tiered({ labels: ['review:agent'], activities, localReview: { old: 'success' }, diffs: { abc: KEPT_DIFF, old: KEPT_DIFF } });
+    const original = f.github.rest.repos[method];
+    f.github.rest.repos[method] = async (args) => {
+      if (!ref || args.ref === ref) throw Object.assign(new Error('Not Found'), { status: 404 });
+      return original(args);
+    };
+    await gate(f);
+    assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending']], name);
+  }
+});
+
+test('the earlier-head lookup checks each earlier head once, up to a bound', async () => {
+  for (const [name, sha, most] of [['repeated heads', (index) => `h${index % 2}`, 3], ['many heads', (index) => `h${index}`, 10]]) {
+    const activities = Array.from({ length: 40 }, (_, index) => [index === 39 ? 'abc' : sha(index), new Date(Date.UTC(2020, 0, 2, index)).toISOString(), 'push', index ? sha(index - 1) : 'x']);
+    const f = tiered({ labels: ['review:agent'], activities, localReview: {} });
+    const refs = [];
+    const original = f.github.rest.repos.getCombinedStatusForRef;
+    f.github.rest.repos.getCombinedStatusForRef = (args) => {
+      refs.push(args.ref);
+      return original(args);
+    };
+    await gate(f);
+    assert.ok(refs.filter((ref) => ref !== 'abc').length <= most, `${name}: ${refs}`);
+  }
 });
 
 test('review:maintainers needs an approval from a write collaborator other than the author, and asks the review owners', async () => {
