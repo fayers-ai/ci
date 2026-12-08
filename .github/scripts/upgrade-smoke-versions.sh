@@ -2,7 +2,7 @@
 # With --find, prints "<package>=<tag>" for the latest release of each tool in the registry $2.
 # Otherwise, checks that each tool in the registry $1 is installed in the Python $2 at its latest release:
 # the tag in $LATEST from before the install, or the latest tag of $OWNER/<repo> now.
-# A release read that hits a rate limit is retried after each delay in $RETRY_DELAYS seconds.
+# A release read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
 set -eu
 fail() { printf '%s%s\n' "${GITHUB_ACTIONS:+::error::}" "upgrade-smoke: $*" >&2; exit 1; }
 latest() {
@@ -11,7 +11,7 @@ latest() {
             echo "$tag"
             return
         fi
-        grep -qi 'rate limit' "$errors" && [ -n "$delay" ] || break
+        grep -qiE 'rate limit|HTTP 429' "$errors" && [ -n "$delay" ] || break
         sleep "$delay"
     done
     cat "$errors" >&2
