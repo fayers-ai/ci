@@ -438,6 +438,17 @@ test('review:maintainers asks the review team with the team client while it wait
   }
 });
 
+test('with a review team, review:maintainers asks only the team, not the review owners or the repo owner', async () => {
+  process.env.REVIEW_TEAM = 'maintainers';
+  try {
+    const f = tiered({ labels: ['review:maintainers'], copilotApproved: false });
+    await gate({ ...f, teamClient: { rest: { pulls: f.github.rest.pulls, teams: members(['friend']) } } });
+    assert.deepEqual(f.requests, [[7, [], ['maintainers']]]);
+  } finally {
+    delete process.env.REVIEW_TEAM;
+  }
+});
+
 test('with a review team, review:maintainers counts only a team member approval, not Copilot or another write collaborator', async () => {
   process.env.REVIEW_TEAM = 'maintainers';
   try {
