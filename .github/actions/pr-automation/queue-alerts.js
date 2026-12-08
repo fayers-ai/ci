@@ -8,6 +8,7 @@ const QUEUE_ALERT = 'PR left the merge queue';
 const MISSING_ALERT = 'Auto-merge PR is missing a required status';
 const MISSING_AFTER_MS = 60 * 60 * 1000;
 const RETRY_REASONS = new Set(['failed_checks', 'checks_timed_out']);
+const MANUAL_REASON = 'manual';
 const FAILED_RETRIES = 1;
 const CANCELLED_RETRIES = 3;
 const RUNS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -61,9 +62,11 @@ async function retry({ github, context, core, pr, issue, mark, note }) {
   return null;
 }
 
-/** Turns auto-merge back on for a PR that left the merge queue on failed checks, once per head after a failed run or up to CANCELLED_RETRIES times after a cancelled or timed out one, and raises an alert after that. Runs for one PR are serialized, so the retry comment needs no lock. */
+/** Turns auto-merge back on for a PR that left the merge queue on failed checks, once per head after a failed run or up to CANCELLED_RETRIES times after a cancelled or timed out one, and raises an alert after that. A manual removal goes to `requeueAfterBotRemoval`. Runs for one PR are serialized, so the retry comment needs no lock. */
 async function requeue({ github, context, core }) {
-  if (!RETRY_REASONS.has(String(context.payload.reason).toLowerCase())) return;
+  const dequeueReason = String(context.payload.reason).toLowerCase();
+  if (dequeueReason === MANUAL_REASON) return requeueAfterBotRemoval({ github, context, core });
+  if (!RETRY_REASONS.has(dequeueReason)) return;
   const { run_id: runId = context.runId, pull_request: { number, head } } = context.payload;
   const issue = { ...context.repo, issue_number: number };
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
@@ -74,7 +77,7 @@ async function requeue({ github, context, core }) {
   const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
   const marks = comments.filter(({ user, body }) => user?.type === 'Bot' && body?.includes(prefix)).map(({ body }) => body);
   if (marks.some((body) => body.includes(mark))) return;
-  const timedOut = String(context.payload.reason).toLowerCase() === 'checks_timed_out';
+  const timedOut = dequeueReason === 'checks_timed_out';
   const cancelled = await queueRunCancelled({ github, context, core, pr, timedOut });
   const allowed = cancelled ? CANCELLED_RETRIES : FAILED_RETRIES;
   const note = `try ${marks.length + 1} of ${allowed}, as its run ${cancelled ? 'was cancelled or timed out' : 'failed'}`;
@@ -90,6 +93,28 @@ async function requeue({ github, context, core }) {
   });
 }
 
+/** Whether a bot made the PR's last merge queue event, a removal, and nobody turned auto-merge off since the PR last entered the queue. */
+async function botRemovedLast({ github, issue }) {
+  const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...issue, per_page: 100 });
+  const last = events.filter(({ event }) => QUEUE_EVENTS.has(event)).at(-1);
+  const sinceAdded = events.slice(events.findLastIndex(({ event }) => event === 'added_to_merge_queue') + 1);
+  return last?.event === 'removed_from_merge_queue' && last.actor?.type === 'Bot' && !sinceAdded.some(({ event }) => event === 'auto_merge_disabled');
+}
+
+/** Turns auto-merge back on for an open, ready, unblocked PR on the dequeued head with auto-merge off that a bot last removed from the merge queue. */
+async function requeueAfterBotRemoval({ github, context, core }) {
+  const { number, head } = context.payload.pull_request;
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+  if (pr.state !== 'open' || pr.draft || pr.auto_merge || pr.head.sha !== head.sha || pr.labels.some(({ name }) => isBlockedLabel(name))) return;
+  if (!(await botRemovedLast({ github, issue: { ...context.repo, issue_number: number } }))) return;
+  try {
+    await github.graphql(ENABLE_AUTO_MERGE, { id: pr.node_id, head: pr.head.sha });
+    core.info(`Turned auto-merge back on for PR #${number}.`);
+  } catch (error) {
+    core.warning(`PR #${number}: auto-merge could not be turned back on: ${error.message}`);
+  }
+}
+
 /** Turns auto-merge back on once per head when automation clears the conflicts label of an open, ready PR that a bot last removed from the merge queue. */
 async function requeueAfterConflict({ github, context, core }) {
   const { label, pull_request: { number } } = context.payload;
@@ -97,9 +122,7 @@ async function requeueAfterConflict({ github, context, core }) {
   const issue = { ...context.repo, issue_number: number };
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
   if (pr.state !== 'open' || pr.draft || pr.auto_merge || pr.labels.some(({ name }) => isBlockedLabel(name) || STATE_LABELS.includes(name))) return;
-  const events = await github.paginate(github.rest.issues.listEventsForTimeline, { ...issue, per_page: 100 });
-  const last = events.filter(({ event }) => QUEUE_EVENTS.has(event)).at(-1);
-  if (last?.event !== 'removed_from_merge_queue' || last.actor?.type !== 'Bot') return;
+  if (!(await botRemovedLast({ github, issue }))) return;
   const prefix = `<!-- queue-requeue ${pr.head.sha}`;
   const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
   if (comments.some(({ user, body }) => user?.type === 'Bot' && body?.includes(prefix))) return;
