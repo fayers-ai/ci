@@ -1,9 +1,11 @@
 const { findPullRequest } = require('./sync-project-status.js');
 const { COPILOT_REVIEWER } = require('../../scripts/constants.js');
 const { ownerLogin, TIERS } = require('./tiers.js');
+const { ensureLabel, addLabels, removeLabel } = require('./label-pr.js');
 
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
 const AGENT_TIER_LABEL = 'review:agent';
+const LOCAL_REVIEW_CONTEXT = 'local-review';
 
 const APPROVAL_RECOMMENDED = /^### .*Approval recommended/m;
 const HOLD_MARKER = 'copilot-review-hold';
@@ -27,7 +29,7 @@ const isCopilot = (user) => COPILOT_LOGINS.includes(user?.login?.toLowerCase());
 const isCopilotReview = (review) => review.is_copilot_code_review || isCopilot(review.user);
 const isCopilotEvent = ({ event, requested_reviewer, user }) => (['review_requested', 'review_request_removed'].includes(event) && isCopilot(requested_reviewer)) || (event === 'reviewed' && isCopilot(user));
 const isContributorPr = (context, pr) => pr.user.type !== 'Bot' && pr.user.login.toLowerCase() !== ownerLogin(context.repo);
-const approves = (review) => review.state === 'APPROVED' || APPROVAL_RECOMMENDED.test(review.body);
+const approves = (review) => review.state === 'APPROVED' || (review.state !== 'DISMISSED' && APPROVAL_RECOMMENDED.test(review.body));
 
 const copilotEvents = async (github, context, pr) =>
   (await github.paginate(github.rest.issues.listEventsForTimeline, { ...context.repo, issue_number: pr.number, per_page: 100 })).filter(isCopilotEvent);
@@ -198,4 +200,35 @@ async function requestReview({ github, context, core }) {
   }
 }
 
-module.exports = { requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };
+const isOwnerPr = (context, pr) => pr.user.login.toLowerCase() === ownerLogin(context.repo);
+
+/** Copilot's latest review of the repo owner's own PR when it approves the head commit, which has a local-review success, else undefined. The owner may add review:agent to their own PR, so the approval stands in for that label. */
+async function copilotApprovedOwnerPr({ github, context, pr }) {
+  if (!isOwnerPr(context, pr)) return undefined;
+  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const latest = reviews.filter(isCopilotReview).at(-1);
+  return latest?.commit_id === pr.head.sha && approves(latest) && (await localReviewed({ github, context, pr })) ? latest : undefined;
+}
+
+/** Moves the owner's review:human PR to review:agent when Copilot approves its head, posts the verdict and counts the over-escalation in the job summary. Once per Copilot review, so the owner can put review:human back. Returns the new label names, or undefined when nothing moved. */
+async function demoteHumanTier({ github, context, core, pr, names, target }) {
+  const [human, agent] = [TIERS['review:human'].label, TIERS['review:agent'].label];
+  const review = names.includes(human.name) && !names.some((name) => name !== human.name && TIERS[name]?.human) && (await copilotApprovedOwnerPr({ github, context, pr }));
+  if (!review) return undefined;
+  const marker = `<!-- copilot-tier-verdict:${review.id} -->`;
+  if ((await github.paginate(github.rest.issues.listComments, { ...target, per_page: 100 })).some((comment) => comment.body?.includes(marker))) return undefined;
+  await ensureLabel(github, core, target, agent);
+  if (!(await addLabels(github, core, target, [agent.name])) || !(await removeLabel(github, core, target, human.name))) return undefined;
+  const verdict = review.body?.match(/^### .*$/m)?.[0] ?? `Copilot review state ${review.state}`;
+  await github.rest.issues.createComment({ ...target, body: `${marker}\nCopilot approved the head of this review:human PR, so automation moved it to review:agent. Put review:human back if it still needs a human.\n\n${verdict}` });
+  await core.summary.addRaw(`Over-escalation: #${pr.number} carried review:human, and Copilot approved it.\n`).write();
+  return [...names.filter((name) => name !== human.name), agent.name];
+}
+
+/** Whether the PR head has a `local-review` success status, which `llm-prompts contribute ready` posts after a clean local review loop. */
+async function localReviewed({ github, context, pr }) {
+  const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref: pr.head.sha });
+  return statuses.some((status) => status.context === LOCAL_REVIEW_CONTEXT && status.state === 'success');
+}
+
+module.exports = { approves, isOwnerPr, copilotApprovedOwnerPr, demoteHumanTier, localReviewed, requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };

@@ -23,19 +23,24 @@ function hasBreakingChange(title, body) {
   return /BREAKING[- ]CHANGE/.test(body || '');
 }
 
+/** Removes the label and returns true, or warns and returns false. */
 async function removeLabel(github, core, target, name) {
   try {
     await github.rest.issues.removeLabel({ ...target, name });
+    return true;
   } catch (error) {
     core.warning(`Failed to remove label "${name}": ${error.message}`);
+    return false;
   }
 }
 
 async function addLabels(github, core, target, labels) {
   try {
     await github.rest.issues.addLabels({ ...target, labels });
+    return true;
   } catch (error) {
     core.warning(`Failed to add labels [${labels.join(', ')}]: ${error.message}`);
+    return false;
   }
 }
 
