@@ -20,7 +20,7 @@ on:
           /src/*/prompts/pi/
           /src/*/prompts/**/rules/hooks*.md
       review-team:
-        description: The slug of an org team asked to review a review:other-human PR that waits for an approval. Empty asks no team.
+        description: The slug of the org team whose members approve a review:maintainers PR, asked to review it while it waits. Empty asks no team, and any write collaborator approves.
         required: false
         type: string
         default: maintainers

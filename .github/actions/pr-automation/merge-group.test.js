@@ -78,8 +78,8 @@ test('any PR event removes a PR with a live blocked label from the merge queue, 
 test('adding or removing a review tier label takes a queued PR out of the merge queue and turns auto-merge back on unless it is blocked, so it queues again under the current tier', async () => {
   const requeued = [['dequeuePullRequest', 'PR_1'], ['enablePullRequestAutoMerge', 'PR_1', 'sha1']];
   for (const [action, name, isInMergeQueue, expected, labels = ['review:agent']] of [
-    ['labeled', 'review:other-human', true, requeued],
-    ['labeled', 'review:other-human', true, [requeued[0]], ['review:other-human', 'blocked:wait']],
+    ['labeled', 'review:maintainers', true, requeued],
+    ['labeled', 'review:maintainers', true, [requeued[0]], ['review:maintainers', 'blocked:wait']],
     ['unlabeled', 'review:agent', true, requeued],
     ['labeled', 'review:human', false, []],
     ['labeled', 'review:unknown', true, []],
