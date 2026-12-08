@@ -10,7 +10,7 @@ const CODEOWNERS = `*.md @${OWNER}\n/src/*/prompts/**/rules/ @${OWNER} @friend\n
 
 const COPILOT_RECOMMENDS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Approval recommended'];
 
-function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [] }) {
+function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [], localReview = 'success' }) {
   reviews = [...(copilotApproved ? [COPILOT_RECOMMENDS] : []), ...reviews];
   const calls = [];
   const labelCalls = [];
@@ -29,6 +29,7 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
           return { data: { content: Buffer.from(codeowners).toString('base64'), path, ref } };
         },
         createCommitStatus: async ({ sha, context, state }) => calls.push([sha, context, state]),
+        getCombinedStatusForRef: async () => ({ data: { statuses: localReview ? [{ context: 'local-review', state: localReview }] : [] } }),
         getCollaboratorPermissionLevel: async ({ username }) => ({ data: { permission: collaborators[username] ?? permission } }),
         listActivities: { items: ({ owner, repo, ref, activity_type }) => (owner === 'owner' && repo === 'r' && ref === branch && !activity_type ? activities.map(([after, timestamp, type = 'push', before]) => ({ before, after, timestamp, activity_type: type })) : []) },
         compareCommitsWithBasehead: async ({ owner, repo, basehead }) => {
@@ -57,7 +58,7 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
 function scheduled(options = {}) {
   const f = fixture({ author: OWNER, files: ['src/llm_prompts/cli.py'], eventName: 'schedule', ...options });
   f.github.rest.pulls.list = { items: [structuredClone(f.live)] };
-  f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'pending', description: 'Waiting for the requested Copilot review' }] } });
+  f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'pending', description: 'Waiting for the requested Copilot review' }, { context: 'local-review', state: 'success' }] } });
   f.github.rest.repos.createCommitStatus = async ({ sha, context, state, description }) => f.calls.push([sha, context, state, description]);
   return f;
 }
@@ -283,6 +284,22 @@ test('review:agent passes and drops the pending requests of the owners', async (
   const f = tiered({ labels: ['review:agent'], requested: [OWNER, 'alice', 'carol'] });
   await gate(f);
   assert.deepEqual([f.calls, f.requests, f.removals], [[['abc', 'codeowner-review', 'success']], [], [[7, [OWNER, 'alice']]]]);
+});
+
+test('review:agent without a local-review success on the head needs a human approval like review:human', async () => {
+  const human = tiered({ labels: ['review:human'] });
+  await gate(human);
+  for (const localReview of [null, 'failure']) {
+    const f = tiered({ labels: ['review:agent'], localReview });
+    await gate(f);
+    assert.deepEqual([f.calls, f.requests], [[['abc', 'codeowner-review', 'pending']], human.requests], String(localReview));
+  }
+  const stranger = tiered({ labels: ['review:agent'], localReview: null, labelEvents: [['review:agent', 'friend', '2020-01-01T00:00:00Z']] });
+  await gate(stranger);
+  assert.deepEqual(stranger.labelCalls.filter(([call, labels]) => call === 'addLabels' && labels.includes('review:maintainers')).length, 1);
+  const f = tiered({ author: OWNER, labels: ['bug'], localReview: null, copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] });
+  await gate(f);
+  assert.deepEqual(f.labelCalls.filter(([call]) => call === 'addLabels').flatMap(([, labels]) => labels).filter((label) => label.startsWith('review:')), []);
 });
 
 test('review:human passes on the owner approved comment, ignoring case and spaces, and requests no one', async () => {

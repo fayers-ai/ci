@@ -10,6 +10,7 @@ const SAFE_BOT_BRANCHES = {
   ...Object.fromEntries(apps.map((app) => [`${app}[bot]`, [SHARED_FILES_BRANCH, RELEASE_BRANCH]])),
 };
 const IGNORED_REVIEW_STATES = ['COMMENTED', 'PENDING'];
+const LOCAL_REVIEW_CONTEXT = 'local-review';
 const WRITE_PERMISSIONS = ['admin', 'write'];
 const BRANCH_MOVES = ['push', 'force_push', 'branch_creation'];
 const COMPARE_FILE_LIMIT = 300;
@@ -198,15 +199,21 @@ async function approved({ github, teamClient, context, pr, comments, reviews, al
   return false;
 }
 
-/** Whether Copilot's latest review of the repo owner's own PR approved its head commit. The owner may add review:agent to their own PR, so the approval stands in for that label. */
+/** Whether Copilot's latest review of the repo owner's own PR approved its head commit, which has a local-review success. The owner may add review:agent to their own PR, so the approval stands in for that label. */
 async function copilotApprovedOwnerPr({ github, context, pr }) {
   if (!isOwnerPr(context, pr)) return false;
   const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
   const latest = reviews.filter(isCopilotReview).at(-1);
-  return latest?.state === 'APPROVED' && latest.commit_id === pr.head.sha;
+  return latest?.state === 'APPROVED' && latest.commit_id === pr.head.sha && (await localReviewed({ github, context, pr }));
 }
 
-/** The tier labels on the PR. review:agent counts as review:maintainers unless the repo owner added it last, the owner's still-holding approving review came after it, or Copilot approved the owner's PR, and automation then adds review:maintainers. A Copilot-approved owner PR without a tier label gets review:agent. */
+/** Whether the PR head has a `local-review` success status, which `llm-prompts contribute ready` posts after a clean local review loop. */
+async function localReviewed({ github, context, pr }) {
+  const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref: pr.head.sha });
+  return statuses.some((status) => status.context === LOCAL_REVIEW_CONTEXT && status.state === 'success');
+}
+
+/** The tier labels on the PR. review:agent counts as review:maintainers unless the repo owner added it last, the owner's still-holding approving review came after it, or Copilot approved the owner's PR, and automation then adds review:maintainers. In those cases it counts as review:human while the head has no local-review success. A Copilot-approved owner PR without a tier label gets review:agent. */
 async function ownerTierLabels({ github, context, core, pr, reviews }) {
   const names = (pr.labels ?? []).map(({ name }) => name);
   const target = { ...context.repo, issue_number: pr.number };
@@ -223,6 +230,7 @@ async function ownerTierLabels({ github, context, core, pr, reviews }) {
   const owned = labeled?.actor?.login.toLowerCase() === ownerLogin(context.repo)
     || (ownerReview?.state === 'APPROVED' && Date.parse(ownerReview.submitted_at) > Date.parse(labeled?.created_at) && (await ownerReviewHolds({ github, context, pr, reviews })))
     || (await copilotApprovedOwnerPr({ github, context, pr }));
+  if (owned && !(await localReviewed({ github, context, pr }))) return names.map((name) => (name === agent.name ? TIERS['review:human'].label.name : name));
   const removed = owned && names.includes(maintainers.name) && (await labelledByBot(github, target, maintainers.name));
   await syncLabel({ github, core, target, names, label: maintainers, active: !owned });
   return removed ? names.filter((name) => name !== maintainers.name) : [...new Set([...names, ...(owned ? [] : [maintainers.name])])];
