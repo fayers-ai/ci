@@ -104,6 +104,25 @@ test('a release PR that left the queue for any other reason is left alone', asyn
   }
 });
 
+test('a PR automation took out of the merge queue gets auto-merge back once the removal lands, unless it is blocked or a person removed it', async () => {
+  const removedByBot = [queueEvent('added_to_merge_queue', 'me', 'User'), queueEvent('removed_from_merge_queue', 'app[bot]')];
+  const requeued = queued(basePr(), { timeline: removedByBot });
+  await requeue({ github: requeued.github, context: dequeued(basePr(), 'MANUAL'), core });
+  assert.deepEqual(requeued.calls, [['graphql', 'PR_7']]);
+
+  for (const [pr, timeline] of [
+    [basePr(), [...removedByBot, queueEvent('removed_from_merge_queue', 'me', 'User')]],
+    [basePr(), [...removedByBot, queueEvent('added_to_merge_queue', 'app[bot]')]],
+    [basePr(), [queueEvent('added_to_merge_queue', 'me', 'User'), queueEvent('auto_merge_disabled', 'app[bot]'), queueEvent('removed_from_merge_queue', 'app[bot]')]],
+    [releasePr(['area', 'blocked:wait']), removedByBot],
+    [basePr({ auto_merge: { merge_method: 'squash' } }), removedByBot],
+  ]) {
+    const { github, calls } = queued(pr, { timeline });
+    await requeue({ github, context: dequeued(basePr(), 'MANUAL'), core });
+    assert.deepEqual(calls, [], JSON.stringify([pr, timeline]));
+  }
+});
+
 test('a release PR alerts when auto-merge cannot be turned back on', async () => {
   const { github, calls } = queued(releasePr(['autorelease: pending']), { graphql: async () => { throw new Error('nope'); } });
   await requeue({ github, context: dequeued(releasePr(['autorelease: pending'])), core });
