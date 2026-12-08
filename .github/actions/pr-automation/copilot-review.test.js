@@ -110,7 +110,7 @@ for (const [name, action, options, expected] of [
   ['requests a review when a ready PR moves to a human tier', 'labeled', { label: 'review:human', labels: ['review:human'] }, [REQUEST]],
   ['skips a draft PR that moves to a human tier', 'labeled', { label: 'review:human', draft: true }, []],
   ['skips a PR labelled with a non-tier label', 'labeled', { label: 'bug' }, []],
-  ['skips a PR that moves to a human tier but keeps review:agent', 'labeled', { label: 'review:other-human', labels: ['review:agent', 'review:other-human'] }, []],
+  ['skips a PR that moves to a human tier but keeps review:agent', 'labeled', { label: 'review:maintainers', labels: ['review:agent', 'review:maintainers'] }, []],
   ['requests a review when review:agent leaves a ready PR with a human tier', 'unlabeled', { label: 'review:agent', labels: ['review:human'] }, [REQUEST]],
   ['skips a PR that already had a Copilot review request', 'labeled', { label: 'review:human', events: [{ event: 'review_requested', requested_reviewer: { login: 'Copilot' } }] }, []],
   ['skips a ready PR whose head Copilot already reviewed', 'ready_for_review', { reviews: [copilotOn('abc')] }, []],

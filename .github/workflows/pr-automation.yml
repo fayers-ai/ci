@@ -19,6 +19,11 @@ on:
           /src/*/prompts/**/agents/ @codebeetl @unkokaeru
           /src/*/prompts/pi/
           /src/*/prompts/**/rules/hooks*.md
+      review-team:
+        description: The slug of the org team whose members approve a review:maintainers PR, asked to review it while it waits. Empty asks no team, and any write collaborator approves.
+        required: false
+        type: string
+        default: maintainers
       up-to-date-paths:
         description: Deprecated and ignored. Callers may still pass it. It will be removed.
         required: false
@@ -99,6 +104,7 @@ jobs:
           github-token: ${{ github.token }}
           project: ${{ inputs.project }}
           review-owners: ${{ inputs.review-owners }}
+          review-team: ${{ inputs.review-team }}
           event-name: ${{ steps.event.outputs.name }}
           event-action: ${{ steps.event.outputs.action }}
           pr-number: ${{ steps.event.outputs.number }}
