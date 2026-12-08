@@ -13,8 +13,8 @@ async function testedTree({ github, repo, eventName, payload, workflowRef }) {
   }
   if (eventName === 'push') {
     const workflow = workflowRef.split('@')[0].split('/').pop();
-    const { data } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id: workflow, event: 'merge_group', head_sha: payload.after, status: 'success', per_page: 1 });
-    return data.total_count > 0;
+    const { data } = await github.rest.actions.listWorkflowRuns({ ...repo, workflow_id: workflow, event: 'merge_group', head_sha: payload.after, per_page: 100 });
+    return data.workflow_runs.some((run) => run.conclusion === 'success');
   }
   return false;
 }

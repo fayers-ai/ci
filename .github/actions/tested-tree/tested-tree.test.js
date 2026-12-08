@@ -33,9 +33,13 @@ test('a merge group whose tree differs from its PR head was not tested', async (
 });
 
 test('a push of a commit that passed this workflow in the merge queue was tested', async () => {
-  const { same, calls } = await run({ eventName: 'push', payload: { after: 'pushed' }, groupRuns: [{ id: 1 }] });
+  const { same, calls } = await run({ eventName: 'push', payload: { after: 'pushed' }, groupRuns: [{ id: 1, conclusion: 'failure' }, { id: 2, conclusion: 'success' }] });
   assert.equal(same, true);
-  assert.deepEqual(calls, [{ owner: 'o', repo: 'r', workflow_id: 'ci.yml', event: 'merge_group', head_sha: 'pushed', status: 'success', per_page: 1 }]);
+  assert.deepEqual(calls, [{ owner: 'o', repo: 'r', workflow_id: 'ci.yml', event: 'merge_group', head_sha: 'pushed', per_page: 100 }]);
+});
+
+test('a push of a commit whose merge queue runs all failed was not tested', async () => {
+  assert.equal((await run({ eventName: 'push', payload: { after: 'pushed' }, groupRuns: [{ id: 1, conclusion: 'failure' }] })).same, false);
 });
 
 test('a push of a commit with no passing merge queue run was not tested', async () => {
