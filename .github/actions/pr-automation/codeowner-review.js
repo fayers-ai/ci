@@ -11,7 +11,8 @@ const SAFE_BOT_BRANCHES = {
 };
 const IGNORED_REVIEW_STATES = ['COMMENTED', 'PENDING'];
 const WRITE_PERMISSIONS = ['admin', 'write'];
-const BRANCH_MOVES = ['push', 'force_push', 'branch_creation'];
+const BRANCH_MOVES = ['push', 'force_push', 'branch_creation', 'pr_merge', 'merge_queue_merge'];
+const MOVE_LIMIT = 100;
 const COMPARE_FILE_LIMIT = 300;
 
 async function setStatus(github, context, pr, state, description) {
@@ -63,13 +64,29 @@ const latestReviews = (reviews) => new Map(reviews.filter(({ state }) => !IGNORE
 
 const isSafeBotPr = (pr) => Object.hasOwn(SAFE_BOT_BRANCHES, pr.user.login) && SAFE_BOT_BRANCHES[pr.user.login].includes(pr.head.ref);
 
-/** The branch moves after `since`, oldest first, or undefined when no branch move set the current head. */
-async function headMovesSince(github, pr, since) {
+/** The newest branch moves that chain each move's after to the next move's before up to the head, oldest first, and whether they are the whole branch history, or undefined when unreadable or no move set the head. */
+async function headChain(github, pr) {
   if (!pr.head.repo) return undefined;
-  const activities = (await github.paginate(github.rest.repos.listActivities, { owner: pr.head.repo.owner.login, repo: pr.head.repo.name, ref: pr.head.ref, per_page: 100 }))
-    .toSorted((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
-  if (!BRANCH_MOVES.includes(activities.findLast(({ after }) => after === pr.head.sha)?.activity_type)) return undefined;
-  return activities.filter(({ activity_type, timestamp }) => BRANCH_MOVES.includes(activity_type) && Date.parse(timestamp) >= Date.parse(since));
+  let data;
+  try {
+    ({ data } = await github.rest.repos.listActivities({ owner: pr.head.repo.owner.login, repo: pr.head.repo.name, ref: pr.head.ref, per_page: MOVE_LIMIT }));
+  } catch (error) {
+    if (error.status) return undefined;
+    throw error;
+  }
+  const chain = [];
+  for (const activity of data.toSorted((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))) {
+    if (!BRANCH_MOVES.includes(activity.activity_type) || activity.after !== (chain.at(-1)?.before ?? pr.head.sha)) break;
+    chain.push(activity);
+  }
+  return chain.length ? { moves: chain.reverse(), whole: chain.length === data.length && data.length < MOVE_LIMIT } : undefined;
+}
+
+/** The branch moves after `since`, oldest first, or undefined when the chained moves do not reach back to `since`. */
+async function headMovesSince(github, pr, since) {
+  const chain = await headChain(github, pr);
+  const moves = chain?.moves.filter(({ timestamp }) => Date.parse(timestamp) >= Date.parse(since));
+  return moves && (chain.whole || moves.length < chain.moves.length) ? moves : undefined;
 }
 
 /** The lines `old` has that `current` lost, as [filename, line] pairs, or undefined when `current` is not an ordered subset of `old`. */
@@ -100,7 +117,7 @@ async function baseExplains(github, context, old, current, dropped) {
     const key = JSON.stringify(entry);
     return baseLines.get(key) > 0 && baseLines.set(key, baseLines.get(key) - 1);
   };
-  return dropped.every(unused);
+  return dropped.filter(([, line]) => /^[-+]/.test(line)).every(unused);
 }
 
 /** Whether every move left the PR diff against the base branch as an ordered subset of the previous diff, where the base branch changes the push rebased onto already added or removed each dropped line, counting repeats. */
@@ -117,7 +134,8 @@ async function diffKept(github, context, pr, moves) {
   return true;
 }
 
-const changedLines = ({ patch, sha }) => patch?.split('\n').filter((line) => /^([-+]|@@)/.test(line)).map((line) => (line.startsWith('@@') ? '@@' : line)) ?? [sha];
+/** The changed lines of a file patch, with hunk headers stripped of their line numbers, and with `context` also its context lines and no-newline markers. */
+const changedLines = ({ patch, sha }, context = false) => patch?.split('\n').filter((line) => (context ? /^([-+ \\]|@@)/ : /^([-+]|@@)/).test(line)).map((line) => line.replace(/^@@ [^@]*@@/, '@@')) ?? [sha];
 
 /** The merge-base and files of a comparison, or undefined when unreadable. */
 async function compareFiles(github, context, basehead) {
@@ -139,7 +157,7 @@ async function prDiff(github, context, pr, sha) {
   const compared = await compareFiles(github, context, `${pr.base.ref}...${sha}`);
   return compared && {
     mergeBase: compared.mergeBase,
-    files: new Map(compared.files.map((file) => [JSON.stringify([file.filename, file.previous_filename, file.status]), { filename: file.filename, lines: changedLines(file) }])),
+    files: new Map(compared.files.map((file) => [JSON.stringify([file.filename, file.previous_filename, file.status]), { filename: file.filename, lines: changedLines(file, true) }])),
   };
 }
 
@@ -215,7 +233,7 @@ async function ownerTierLabels({ github, context, core, pr, reviews }) {
   const owned = labeled?.actor?.login.toLowerCase() === ownerLogin(context.repo)
     || (ownerReview?.state === 'APPROVED' && Date.parse(ownerReview.submitted_at) > Date.parse(labeled?.created_at) && (await ownerReviewHolds({ github, context, pr, reviews })))
     || (await copilotApprovedOwnerPr({ github, context, pr }));
-  if (owned && !(await localReviewed({ github, context, pr }))) return names.map((name) => (name === agent.name ? TIERS['review:human'].label.name : name));
+  if (owned && !(await localReviewed({ github, context, pr, kept: true }))) return names.map((name) => (name === agent.name ? TIERS['review:human'].label.name : name));
   const removed = owned && names.includes(maintainers.name) && (await labelledByBot(github, target, maintainers.name));
   await syncLabel({ github, core, target, names, label: maintainers, active: !owned });
   return removed ? names.filter((name) => name !== maintainers.name) : [...new Set([...names, ...(owned ? [] : [maintainers.name])])];
@@ -417,4 +435,4 @@ async function recover({ github, context, core, teamClient = github }) {
   }
 }
 
-module.exports = { gate, setStatus, recover };
+module.exports = { gate, setStatus, recover, headChain, diffKept };
