@@ -447,7 +447,6 @@ test('with a review team, review:maintainers counts only a team member approval,
       ['a write collaborator outside the team', { reviews: [['outsider', 'APPROVED']], permission: 'write' }, 'pending'],
       ['the author in the team', { author: 'friend', reviews: [['friend', 'APPROVED']] }, 'pending'],
       ['a Copilot approval', { copilotApproved: true, reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, 'pending'],
-      ['the old review:other-human label', { labels: ['review:other-human'], reviews: [['outsider', 'APPROVED']], permission: 'write' }, 'pending'],
     ]) {
       const f = tiered({ labels: ['review:maintainers'], copilotApproved: false, ...options });
       await gate({ ...f, teamClient: { rest: { pulls: f.github.rest.pulls, teams: members(['friend']) } } });

@@ -32,11 +32,6 @@ test('the strictest tier label wins', async () => {
   assert.deepEqual(Object.keys(TIERS), ['review:agent', 'review:human', 'review:maintainers']);
 });
 
-test('the old review:other-human label counts as review:maintainers', async () => {
-  assert.equal((await tierResult(['review:human', 'review:other-human'], approved(false))).tier, TIERS['review:maintainers']);
-  assert.equal(TIERS['review:other-human'], TIERS['review:maintainers']);
-});
-
 test('with a review team, review:maintainers asks for a team member approval', async () => {
   process.env.REVIEW_TEAM = 'maintainers';
   try {

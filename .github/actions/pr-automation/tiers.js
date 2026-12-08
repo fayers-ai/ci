@@ -15,12 +15,10 @@ const TIERS = {
   'review:human': { label: tierLabel('human', 'Needs one human approval, which may be the owner on their own PR'), human: true, ownerSelf: true, team: false },
   'review:maintainers': { label: tierLabel('maintainers', 'Needs an approval from a maintainer other than the author'), human: true, ownerSelf: false, team: true },
 };
-/** The old review:other-human label counts as review:maintainers. It is not enumerable, so automation never creates it. */
-Object.defineProperty(TIERS, 'review:other-human', { value: TIERS['review:maintainers'] });
 const NEEDS_TIER_LABEL = 'Needs a review:* label';
 
 /** The strictest tier among the labels, or undefined. */
-const tierOf = (names) => Object.values(TIERS).findLast((tier) => names.some((name) => Object.hasOwn(TIERS, name) && TIERS[name] === tier));
+const tierOf = (names) => Object.values(TIERS).findLast(({ label }) => names.includes(label.name));
 
 /** The tier verdict for a PR's labels. `approved(tier)` is looked up only when the tier needs a human. `ownerPr` marks the repo owner's own PR. */
 async function tierResult(names, approved, ownerPr = false) {
