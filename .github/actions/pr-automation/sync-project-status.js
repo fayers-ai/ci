@@ -137,30 +137,44 @@ async function syncPr(github, repo, pr, core) {
   await setStatus(github, pr, resolveStatus(pr, await hasReviewRequirements(github, repo, pr.headRefOid)));
 }
 
-async function listOpenPrs(github, { owner, repo }) {
-  const prs = [];
+async function listOpen(github, { owner, repo }, connection, fields) {
+  const items = [];
   let after = null;
   do {
-    const { repository: { pullRequests } } = await github.graphql(
+    const { repository } = await github.graphql(
       `query($owner: String!, $repo: String!, $after: String) {
         repository(owner: $owner, name: $repo) {
-          pullRequests(states: OPEN, first: 50, after: $after) { nodes { ${PR_FIELDS} ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
+          ${connection}(states: OPEN, first: 50, after: $after) { nodes { ${fields} ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
         }
       }`,
       { owner, repo, after }
     );
-    prs.push(...pullRequests.nodes);
-    after = pullRequests.pageInfo.hasNextPage ? pullRequests.pageInfo.endCursor : null;
+    const { nodes, pageInfo } = repository[connection];
+    items.push(...nodes);
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
   } while (after);
-  return prs;
+  return items;
 }
 
+const isBotIssue = ({ title }, userType) => userType === 'Bot' || title === 'Dependency Dashboard';
+
 async function syncOpenPrs({ github, context, core }) {
-  for (const pr of await listOpenPrs(github, context.repo)) {
+  for (const pr of await listOpen(github, context.repo, 'pullRequests', PR_FIELDS)) {
     try {
       await syncPr(github, context.repo, pr, core);
     } catch (error) {
       core.warning(`Failed to sync project status on #${pr.number}: ${error.message}`);
+    }
+  }
+}
+
+async function addMissingIssues({ github, context, core }) {
+  const issues = await listOpen(github, context.repo, 'issues', 'id number title author { __typename }');
+  for (const issue of issues.filter((candidate) => !projectItem(candidate) && !isBotIssue(candidate, candidate.author?.__typename))) {
+    try {
+      await addToProject(github, issue.id);
+    } catch (error) {
+      core.warning(`Failed to add issue #${issue.number} to the project: ${error.message}`);
     }
   }
 }
@@ -190,7 +204,7 @@ async function syncIssue({ github, context: { payload, repo }, core }) {
   if (action === 'closed') {
     return;
   }
-  if (issue.user?.type === 'Bot' || issue.title === 'Dependency Dashboard') {
+  if (isBotIssue(issue, issue.user?.type)) {
     core.info('Bot issue: skipping.');
     return;
   }
@@ -206,7 +220,8 @@ async function syncIssue({ github, context: { payload, repo }, core }) {
 
 async function sync({ github, context, core }) {
   if (context.eventName === 'schedule') {
-    return syncOpenPrs({ github, context, core });
+    await syncOpenPrs({ github, context, core });
+    return addMissingIssues({ github, context, core });
   }
   if (context.eventName === 'issues') {
     return syncIssue({ github, context, core });
