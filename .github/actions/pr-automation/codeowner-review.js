@@ -228,7 +228,7 @@ async function ownerTierLabels({ github, context, core, pr, reviews }) {
   return removed ? names.filter((name) => name !== maintainers.name) : [...new Set([...names, ...(owned ? [] : [maintainers.name])])];
 }
 
-/** Returns [state, description, owners to ask, logins that reviewed, whether the tier asks the review team]: the review owners when the tier requests them, the repo owner when the tier needs their approval on another author's PR, and the team on review:maintainers. The repo owner did not review unless they requested changes or their approval still holds. */
+/** Returns [state, description, owners to ask, logins that reviewed, whether the tier asks the review team]: the review owners when the tier requests them, the repo owner when the tier needs their approval on another author's PR, and only the team on review:maintainers when REVIEW_TEAM is set. The repo owner did not review unless they requested changes or their approval still holds. */
 async function evaluate({ github, teamClient = github, context, core, pr }) {
   if (isSafeBotPr(pr)) {
     return ['success', 'Bot PR needs no code owner review', []];
@@ -255,6 +255,7 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
   }
   const wait = askOwner && state === 'pending' && (await contributorWait({ github, context, pr, reviews: await allReviews() }));
   if (wait) return [state, wait, [], undefined];
+  if (tier.team && process.env.REVIEW_TEAM) return [state, description, [], await reviewed(), true];
   const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
   const extraRules = parseCodeOwners(process.env.REVIEW_OWNERS ?? '', repoOwner);
   const excluded = [pr.user.login.toLowerCase(), repoOwner];

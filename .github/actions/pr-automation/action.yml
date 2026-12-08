@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ''
   review-team:
-    description: The slug of the org team whose members approve a review:maintainers PR, asked to review it while it waits, with the automation token. Empty asks no team, and any write collaborator approves.
+    description: The slug of the org team whose members approve a review:maintainers PR, asked to review it while it waits, with the automation token, in place of the review owners. Empty asks no team, and any write collaborator approves.
     required: false
     default: ''
   event-name:
