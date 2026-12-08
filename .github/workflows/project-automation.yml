@@ -10,6 +10,7 @@ on:
   workflow_run:
     workflows: [CI, PR event, PR review, Copilot]
     types: [completed]
+    branches-ignore: ['gh-readonly-queue/**']
   schedule:
     - cron: '8,23,38,53 * * * *'
   repository_dispatch:

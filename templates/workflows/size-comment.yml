@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
+    branches-ignore: [main, 'gh-readonly-queue/**']
 
 concurrency:
   group: size-comment-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}
