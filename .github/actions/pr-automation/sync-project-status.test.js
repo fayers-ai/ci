@@ -257,12 +257,37 @@ test('a scheduled run sets each open PR status from its state, skips correct one
         updates.push(variables.optionId);
         return {};
       }
-      return { repository: { pullRequests: { nodes, pageInfo: { hasNextPage: false } } } };
+      return { repository: /issues\(/.test(query) ? { issues: { nodes: [], pageInfo: { hasNextPage: false } } } : { pullRequests: { nodes, pageInfo: { hasNextPage: false } } } };
     },
     rest: { repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
   };
   await sync({ github, context: { eventName: 'schedule', repo: { owner: 'o', repo: 'r' }, payload: {} }, core: { info() {} } });
   assert.deepEqual(updates, ['432b1b61', '432b1b61']);
+});
+
+test('a scheduled run adds each open issue missing from the project, except bot and Dependency Dashboard issues', async () => {
+  const issue = (id, extra = {}) => ({ id, number: 1, title: 't', author: { __typename: 'User' }, projectItems: { nodes: [] }, ...extra });
+  const nodes = [
+    issue('I1'),
+    issue('I2', { projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID } }] } }),
+    issue('I3', { projectItems: { nodes: [{ id: 'other', project: { id: 'PVT_other' } }] } }),
+    issue('I4', { author: { __typename: 'Bot' } }),
+    issue('I5', { title: 'Dependency Dashboard' }),
+  ];
+  const added = [];
+  const github = {
+    graphql: async (query, variables) => {
+      if (/addProjectV2ItemById/.test(query)) {
+        added.push(variables.contentId);
+        return { addProjectV2ItemById: { item: { id: 'new' } } };
+      }
+      const isIssues = /issues\(/.test(query);
+      const connection = { nodes: isIssues ? nodes : [], pageInfo: { hasNextPage: false } };
+      return { repository: isIssues ? { issues: connection } : { pullRequests: connection } };
+    },
+  };
+  await sync({ github, context: { eventName: 'schedule', repo: { owner: 'o', repo: 'r' }, payload: {} }, core: { info() {}, warning() {} } });
+  assert.deepEqual(added, ['I1', 'I3']);
 });
 
 test('a release PR event adds no board item', async () => {
