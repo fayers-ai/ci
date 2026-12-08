@@ -7,14 +7,14 @@ const { spawnSync } = require('node:child_process');
 
 const script = path.join(__dirname, 'upgrade-smoke-versions.sh');
 
-function run({ installed, before, now, registry: text, args, limited = 0 }) {
+function run({ installed, before, now, registry: text, args, limited = 0, limitError = 'HTTP 403: API rate limit exceeded for installation' }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-smoke-versions-'));
   const registry = path.join(dir, 'repos.json');
   fs.writeFileSync(registry, text ?? JSON.stringify({ repos: Object.keys(installed).map((name) => ({ package: name, repo: `${name}-repo` })) }));
   const python = path.join(dir, 'python');
   fs.writeFileSync(python, `#!/bin/sh\njq -r --arg tool "$3" '.[$tool]' <<'EOF'\n${JSON.stringify(installed)}\nEOF\n`);
   const calls = path.join(dir, 'calls');
-  fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\necho >> '${calls}'\nif [ "$(wc -l < '${calls}')" -le ${limited} ]; then echo 'HTTP 403: API rate limit exceeded for installation' >&2; exit 1; fi\njq -er --arg repo "$4" '.[$repo] | select(. != null)' <<'EOF'\n${JSON.stringify(now)}\nEOF\n`);
+  fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\necho >> '${calls}'\nif [ "$(wc -l < '${calls}')" -le ${limited} ]; then echo '${limitError}' >&2; exit 1; fi\njq -er --arg repo "$4" '.[$repo] | select(. != null)' <<'EOF'\n${JSON.stringify(now)}\nEOF\n`);
   fs.chmodSync(python, 0o755);
   fs.chmodSync(path.join(dir, 'gh'), 0o755);
   const env = { ...process.env, GITHUB_ACTIONS: '', PATH: `${dir}:${process.env.PATH}`, OWNER: 'owner', LATEST: JSON.stringify(before), RETRY_DELAYS: '0 0' };
@@ -57,6 +57,13 @@ test('--find prints the latest release of each tool, retrying a rate limit', () 
   assert.strictEqual(status, 0);
   assert.strictEqual(stdout, 'tool=v1.0.0\n');
   assert.strictEqual(calls, 3);
+});
+
+test('--find retries a 429 response', () => {
+  const { status, stdout, calls } = run({ installed: { tool: '1.0.0' }, now: { 'owner/tool-repo': 'v1.0.0' }, args: ['--find', 'REGISTRY'], limited: 1, limitError: 'HTTP 429: Too Many Requests' });
+  assert.strictEqual(status, 0);
+  assert.strictEqual(stdout, 'tool=v1.0.0\n');
+  assert.strictEqual(calls, 2);
 });
 
 test('--find fails at once on an empty tag', () => {
