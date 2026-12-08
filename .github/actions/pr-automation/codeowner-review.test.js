@@ -10,18 +10,18 @@ const CODEOWNERS = `*.md @${OWNER}\n/src/*/prompts/**/rules/ @${OWNER} @friend\n
 
 const COPILOT_RECOMMENDS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Approval recommended'];
 
-function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User' }) {
+function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [] }) {
   reviews = [...(copilotApproved ? [COPILOT_RECOMMENDS] : []), ...reviews];
   const calls = [];
   const labelCalls = [];
   const requests = [];
   const removals = [];
   const warnings = [];
-  const live = { number: 7, node_id: 'n7', user: { login: author, type: authorType }, labels: labels.map((name) => ({ name })), draft, created_at: createdAt, requested_reviewers: requested.map((login) => ({ login })), requested_teams: [], head: { sha: 'abc', ref: branch, repo: { name: 'r', owner: { login: 'owner' } } }, base: { ref: 'main' } };
+  const live = { number: 7, node_id: 'n7', user: { login: author, type: authorType }, labels: labels.map((name) => ({ name })), draft, created_at: createdAt, requested_reviewers: requested.map((login) => ({ login })), requested_teams: requestedTeams.map((slug) => ({ slug })), head: { sha: 'abc', ref: branch, repo: { name: 'r', owner: { login: 'owner' } } }, base: { ref: 'main' } };
   const github = {
     paginate: async (method, params, map) => (map ? map(await method(params)) : typeof method.items === 'function' ? method.items(params) : method.items),
     rest: {
-      pulls: { listFiles: { items: files.map((file) => (typeof file === 'string' ? { filename: file } : file)) }, listReviews: { items: reviews.map(([login, state, copilot, commit_id = 'abc', body = '', submitted_at = '2020-01-03T00:00:00Z'], id) => ({ id, user: { login }, state, is_copilot_code_review: copilot, commit_id, body, submitted_at })) }, listCommentsForReview: { items: copilotComments }, requestReviewers: async ({ pull_number, reviewers }) => requests.push([pull_number, reviewers]), removeRequestedReviewers: async ({ pull_number, reviewers }) => removals.push([pull_number, reviewers]), get: async () => ({ data: structuredClone(live) }) },
+      pulls: { listFiles: { items: files.map((file) => (typeof file === 'string' ? { filename: file } : file)) }, listReviews: { items: reviews.map(([login, state, copilot, commit_id = 'abc', body = '', submitted_at = '2020-01-03T00:00:00Z'], id) => ({ id, user: { login }, state, is_copilot_code_review: copilot, commit_id, body, submitted_at })) }, listCommentsForReview: { items: copilotComments }, requestReviewers: async ({ pull_number, reviewers, team_reviewers }) => requests.push(team_reviewers ? [pull_number, reviewers, team_reviewers] : [pull_number, reviewers]), removeRequestedReviewers: async ({ pull_number, reviewers, team_reviewers }) => removals.push(team_reviewers ? [pull_number, reviewers, team_reviewers] : [pull_number, reviewers]), get: async () => ({ data: structuredClone(live) }) },
       checks: { listSuitesForRef: { items: suites.map((created_at) => ({ created_at })) } },
       repos: {
         getContent: async ({ path, ref }) => {
@@ -400,6 +400,34 @@ test('review:other-human needs an approval from a write collaborator other than 
     ['files without review owners', { files: ['README.md'] }, [['pending'], [[7, [OWNER]]]]],
   ]) {
     assert.deepEqual(await outcome({ labels: ['review:other-human'], ...options }), expected, name);
+  }
+});
+
+test('review:other-human asks the review team with the team client while it waits, and drops the request once the tier stops asking', async () => {
+  process.env.REVIEW_TEAM = 'maintainers';
+  const team = [[7, [], ['maintainers']]];
+  const friend = ['friend', 'APPROVED'];
+  try {
+    for (const [name, options, expected] of [
+      ['a waiting PR', { labels: ['review:other-human'] }, [team, []]],
+      ['a PR already asking the team', { labels: ['review:other-human'], requestedTeams: ['maintainers'] }, [[], []]],
+      ['a PR someone already reviewed', { labels: ['review:other-human'], reviews: [['friend', 'CHANGES_REQUESTED']], permission: 'write' }, [[], []]],
+      ['a draft PR', { labels: ['review:other-human'], draft: true }, [[], []]],
+      ['an approved PR', { labels: ['review:other-human'], reviews: [friend], permission: 'write', requestedTeams: ['maintainers'] }, [[], team]],
+      ['a review:human PR', { labels: ['review:human'], requestedTeams: ['maintainers'] }, [[], team]],
+      ['a review:agent PR', { labels: ['review:agent'], requestedTeams: ['maintainers'] }, [[], team]],
+    ]) {
+      const f = tiered({ copilotApproved: false, ...options });
+      const teamClient = { rest: { pulls: { requestReviewers: f.github.rest.pulls.requestReviewers, removeRequestedReviewers: f.github.rest.pulls.removeRequestedReviewers } } };
+      f.github.rest.pulls.requestReviewers = async ({ team_reviewers }) => assert.equal(team_reviewers, undefined, name);
+      await gate({ ...f, teamClient });
+      assert.deepEqual([f.requests, f.removals.filter((removal) => removal[2])], expected, name);
+    }
+    const f = tiered({ labels: ['review:other-human'] });
+    await gate({ ...f, teamClient: { rest: { pulls: { requestReviewers: async () => { throw new Error('no access'); } } } } });
+    assert.deepEqual(f.warnings, ['Failed to update the maintainers review request on #7: no access']);
+  } finally {
+    delete process.env.REVIEW_TEAM;
   }
 });
 
