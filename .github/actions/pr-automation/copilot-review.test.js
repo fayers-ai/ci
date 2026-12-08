@@ -76,7 +76,7 @@ test('holds the review check pending before polling', async () => {
   assert.deepEqual(calls, [['abc', 'codeowner-review', 'pending'], 'poll']);
 });
 
-function requestFixture(action, { draft = false, labels = [], liveLabels = labels, error, label, events = [] } = {}) {
+function requestFixture(action, { draft = false, labels = [], liveLabels = labels, error, label, events = [], reviews = [] } = {}) {
   const calls = [];
   const warnings = [];
   const github = {
@@ -86,10 +86,13 @@ function requestFixture(action, { draft = false, labels = [], liveLabels = label
       }
       calls.push([route, params.pull_number]);
     },
-    paginate: async () => events,
-    rest: { issues: { listEventsForTimeline: 'timeline' }, pulls: { get: async () => ({ data: { ...pull_request, labels: liveLabels.map((name) => ({ name })) } }) } },
+    paginate: async (method) => (method === 'reviews' ? reviews : events),
+    rest: {
+      issues: { listEventsForTimeline: 'timeline' },
+      pulls: { listReviews: 'reviews', get: async () => ({ data: { ...pull_request, labels: liveLabels.map((name) => ({ name })) } }) },
+    },
   };
-  const pull_request = { number: 7, draft, labels: labels.map((name) => ({ name })) };
+  const pull_request = { number: 7, draft, head: { sha: 'abc' }, labels: labels.map((name) => ({ name })) };
   const context = { repo: { owner: 'owner', repo: 'r' }, payload: { action, pull_request, label: label && { name: label } } };
   const core = { warning: (message) => warnings.push(message) };
   return { run: () => requestReview({ github, context, core }), calls, warnings };
@@ -110,6 +113,8 @@ for (const [name, action, options, expected] of [
   ['skips a PR that moves to a human tier but keeps review:agent', 'labeled', { label: 'review:other-human', labels: ['review:agent', 'review:other-human'] }, []],
   ['requests a review when review:agent leaves a ready PR with a human tier', 'unlabeled', { label: 'review:agent', labels: ['review:human'] }, [REQUEST]],
   ['skips a PR that already had a Copilot review request', 'labeled', { label: 'review:human', events: [{ event: 'review_requested', requested_reviewer: { login: 'Copilot' } }] }, []],
+  ['skips a ready PR whose head Copilot already reviewed', 'ready_for_review', { reviews: [copilotOn('abc')] }, []],
+  ['requests a review when a PR is marked ready again after a new commit', 'ready_for_review', { reviews: [copilotOn('old')] }, [REQUEST]],
   ['skips a PR that Copilot already reviewed', 'labeled', { label: 'review:human', events: [{ event: 'reviewed', user: { login: 'Copilot' } }] }, []],
 ]) {
   test(name, async () => {

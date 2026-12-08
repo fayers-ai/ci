@@ -174,13 +174,22 @@ async function copilotSeen(github, context, pr) {
   return pr.requested_reviewers?.some(isCopilot) || (await copilotEvents(github, context, pr)).length > 0;
 }
 
+/** Whether Copilot is requested or already reviewed the PR head. */
+async function copilotOnHead(github, context, pr) {
+  if (pr.requested_reviewers?.some(isCopilot)) {
+    return true;
+  }
+  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  return reviews.some((review) => isCopilotReview(review) && review.commit_id === pr.head.sha);
+}
+
 async function requestReview({ github, context, core }) {
   if (!wantsReview(context.payload)) {
     return;
   }
   try {
     const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: context.payload.pull_request.number });
-    if (!wantsReview({ ...context.payload, pull_request: pr }) || (movedToHumanTier(context.payload) && (await copilotSeen(github, context, pr)))) {
+    if (!wantsReview({ ...context.payload, pull_request: pr }) || (movedToHumanTier(context.payload) && (await copilotSeen(github, context, pr))) || (await copilotOnHead(github, context, pr))) {
       return;
     }
     await github.request('POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review', { ...context.repo, pull_number: pr.number });
