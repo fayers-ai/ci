@@ -8,7 +8,7 @@ Rules for changing this repo. The README is for users. Rules shared by every rep
 node --test .github/actions/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
 ```
 
-CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warnings`, with the rules in `biome.json` and `BIOME_VERSION` from `.github/workflows/ci.yml`.
+CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, with the rules in `biome.json` and the version from its `$schema` URL. The job fails when that URL is not `https://biomejs.dev/schemas/X.Y.Z/schema.json`.
 
 ## Shared files
 
@@ -35,7 +35,7 @@ CI also runs `npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warning
 - `.github/scripts/constants.js` holds the release and shared-files branch names, the Renovate branches that need no review and the Copilot reviewer login. Workflows still name the release and shared-files branches and the Copilot login, and `ci-workflow.test.js` checks each workflow copy matches.
 - `.node-version` sets the Node version of CI and the upgrade smoke job. `sync-shared-files.yml` copies it to each repo. The shared Renovate preset `default.json` skips every file the sync writes, `.node-version` included, and `ci-workflow.test.js` checks the list. Only this repo's `renovate.json` updates them, in the canonical copies.
 - The upgrade smoke and prompt checks workflows read `repos.json` and `.node-version` at their own workflow commit.
-- This repo's `renovate.json` keeps the shared preset's automerge. A regex manager in it updates the Renovate version pin in `renovate-config.yml`, which runs only on a change to the Renovate config, and the biome pin (`BIOME_VERSION`) in `ci.yml`.
+- This repo's `renovate.json` keeps the shared preset's automerge. One regex manager in it updates the Renovate version pin in `renovate-config.yml`, which runs only on a change to the Renovate config. Another updates the biome version in the `$schema` URL of `biome.json`.
 
 ## Repo settings
 

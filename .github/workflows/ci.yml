@@ -41,10 +41,18 @@ jobs:
         with:
           node-version-file: .node-version
       - run: node --test .github/actions/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
+      - name: Read the biome version
+        id: biome
+        run: |
+          schema=$(jq -r '."$schema"' biome.json)
+          if [[ ! $schema =~ ^https://biomejs\.dev/schemas/([0-9]+\.[0-9]+\.[0-9]+)/schema\.json$ ]]; then
+            echo "::error file=biome.json::\$schema must be https://biomejs.dev/schemas/X.Y.Z/schema.json, got: $schema"
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
       - name: Run biome
         env:
-          # renovate: datasource=npm depName=@biomejs/biome
-          BIOME_VERSION: 2.6.10
+          BIOME_VERSION: ${{ steps.biome.outputs.version }}
         run: npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warnings
       - uses: ./.github/actions/repo-refs
         with:
