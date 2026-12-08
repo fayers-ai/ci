@@ -91,6 +91,15 @@ test('adding or removing a review tier label takes a queued PR out of the merge 
   }
 });
 
+test('an event on a plain issue reads no PR, and a comment on a PR still does', async () => {
+  for (const [issue, expected] of [[{ number: 1 }, []], [{ number: 1, pull_request: {} }, [['read', 1]]]]) {
+    const calls = [];
+    const context = { repo: { owner: 'o', repo: 'r' }, payload: { action: 'opened', issue } };
+    await dequeueBlocked({ github: queueClient(true, calls), context, core: { info: () => {} } });
+    assert.deepEqual(calls, expected);
+  }
+});
+
 test('a review tier label event from before the PR entered the merge queue leaves it queued, and a later one still removes it', async () => {
   const mergeQueueEntry = { enqueuedAt: '2026-12-07T18:57:54Z' };
   for (const [eventAt, expected] of [

@@ -62,6 +62,7 @@ async function dequeue(github, core, { owner, repo, issue_number: number }, labe
 
 async function dequeueBlocked({ github, context, core }) {
   const { pull_request: pr, issue, action, label, event_at: eventAt } = context.payload;
+  if (!pr && !issue?.pull_request) return;
   const tierChange = ['labeled', 'unlabeled'].includes(action) && Object.hasOwn(TIERS, label?.name ?? '');
   await dequeue(github, core, { ...context.repo, issue_number: (pr ?? issue).number }, tierChange ? label.name : undefined, action === 'labeled' && isBlockedLabel(label?.name ?? ''), eventAt);
 }
