@@ -66,6 +66,6 @@ test('a PR runs macOS on a changed macos-test line or recipe header, not a recip
   assert.strictEqual(plan({ event: 'pull_request', files: { justfile: '@@ -1 +1 @@\n test:\n-    pytest\n+    pytest -x' } }), 'ubuntu=true\nmacos=false\n');
 });
 
-test('a push runs Ubuntu only, with no API call', () => {
-  assert.strictEqual(plan({ event: 'push' }), 'ubuntu=true\nmacos=false\n');
+test('a push runs both jobs, with no API call', () => {
+  assert.strictEqual(plan({ event: 'push' }), 'ubuntu=true\nmacos=true\n');
 });
