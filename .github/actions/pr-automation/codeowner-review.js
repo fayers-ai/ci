@@ -243,7 +243,8 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
     return logins;
   };
   if (!tier?.human || selfApproves) {
-    await unrequestOwners({ github, context, pr, keep: [] });
+    await syncTeam({ teamClient, context, core, pr, wanted: false });
+    await unrequestOwners({ github, context, core, pr, keep: [] });
     return [state, description, [], undefined, false];
   }
   const wait = askOwner && state === 'pending' && (await contributorWait({ github, context, pr, reviews: await allReviews() }));
@@ -311,13 +312,14 @@ async function syncTeam({ teamClient, context, core, pr, wanted }) {
   if (!team || wanted === undefined || wanted === (pr.requested_teams ?? []).some(({ slug }) => slug === team)) return;
   try {
     await teamClient.rest.pulls[wanted ? 'requestReviewers' : 'removeRequestedReviewers']({ ...context.repo, pull_number: pr.number, reviewers: [], team_reviewers: [team] });
+    pr.requested_teams = wanted ? [...(pr.requested_teams ?? []), { slug: team }] : pr.requested_teams.filter(({ slug }) => slug !== team);
   } catch (error) {
     core.warning(`Failed to update the ${team} review request on #${pr.number}: ${error.message}`);
   }
 }
 
-/** Removes the pending review requests of the owners, except the logins in `keep`. */
-async function unrequestOwners({ github, context, pr, keep }) {
+/** Removes the pending review requests of the owners, except the logins in `keep`. A failure only warns. */
+async function unrequestOwners({ github, context, core, pr, keep }) {
   const requested = (pr.requested_reviewers ?? []).map(({ login }) => login);
   if (!requested.length) {
     return;
@@ -328,8 +330,10 @@ async function unrequestOwners({ github, context, pr, keep }) {
   const ruleSets = [parseCodeOwners(process.env.REVIEW_OWNERS ?? '', repoOwner), await readCodeOwners(github, context.repo, pr.base.ref)];
   const owners = new Set([repoOwner, ...paths.flatMap((path) => ruleSets.flatMap((rules) => ownersOf(rules, path) ?? []))]);
   const reviewers = requested.filter((login) => owners.has(login.toLowerCase()) && !keep.includes(login.toLowerCase()));
-  if (reviewers.length) {
-    await github.rest.pulls.removeRequestedReviewers({ ...context.repo, pull_number: pr.number, reviewers });
+  try {
+    if (reviewers.length) await github.rest.pulls.removeRequestedReviewers({ ...context.repo, pull_number: pr.number, reviewers });
+  } catch (error) {
+    core.warning(`Failed to drop the review requests on #${pr.number}: ${error.message}`);
   }
 }
 
@@ -366,7 +370,7 @@ async function syncRequests({ github, context, core, pr, state, owners, reviewed
   if (state === 'pending') {
     await requestOwners({ github, context, pr, owners, reviewed });
   } else if (state === 'success' && reviewed) {
-    await unrequestOwners({ github, context, pr, keep: [...reviewed] });
+    await unrequestOwners({ github, context, core, pr, keep: [...reviewed] });
   }
 }
 

@@ -459,6 +459,27 @@ test('review:maintainers asks the review team with the team client while it wait
   }
 });
 
+test('with a review team, an owner PR moved to review:human drops the team request before the review owner requests', async () => {
+  process.env.REVIEW_TEAM = 'maintainers';
+  try {
+    const f = tiered({ author: OWNER, labels: ['review:human'], requested: ['alice'], requestedTeams: ['maintainers'], comments: [[OWNER, 'approved', AFTER]] });
+    const removeUsers = f.github.rest.pulls.removeRequestedReviewers;
+    f.github.rest.pulls.removeRequestedReviewers = async (params) => {
+      if (f.removals.some((removal) => removal[2])) return removeUsers(params);
+      throw Object.assign(new Error('Could not resolve to a node'), { status: 422 });
+    };
+    await gate({ ...f, teamClient: { rest: { pulls: { removeRequestedReviewers: removeUsers } } } });
+    assert.deepEqual(f.removals, [[7, [], ['maintainers']], [7, ['alice']]]);
+    assert.equal(f.calls.at(-1)[2], 'success');
+    f.github.rest.pulls.removeRequestedReviewers = async () => { throw new Error('gone'); };
+    await gate({ ...f, teamClient: f.github });
+    assert.equal(f.calls.at(-1)[2], 'success');
+    assert.match(f.warnings.at(-1), /Failed to drop the review requests on #7: gone/);
+  } finally {
+    delete process.env.REVIEW_TEAM;
+  }
+});
+
 test('with a review team, review:maintainers asks only the team, not the review owners or the repo owner', async () => {
   process.env.REVIEW_TEAM = 'maintainers';
   try {
