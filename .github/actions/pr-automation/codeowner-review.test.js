@@ -421,7 +421,7 @@ test('review:maintainers asks the review team with the team client while it wait
       ['a draft PR', { labels: ['review:maintainers'], draft: true }, [[], []]],
       ['a PR turned to draft', { labels: ['review:maintainers'], draft: true, requestedTeams: ['maintainers'] }, [[], team]],
       ['an approved PR', { labels: ['review:maintainers'], reviews: [friend], permission: 'write', requestedTeams: ['maintainers'] }, [[], team]],
-      ['a review:human PR', { labels: ['review:human'], requestedTeams: ['maintainers'] }, [[], team]],
+      ['a review:human owner PR', { author: OWNER, labels: ['review:human'], requestedTeams: ['maintainers'] }, [[], team]],
       ['a review:agent PR', { labels: ['review:agent'], requestedTeams: ['maintainers'] }, [[], team]],
     ]) {
       const f = tiered({ copilotApproved: false, ...options });
@@ -442,6 +442,17 @@ test('with a review team, review:maintainers asks only the team, not the review 
   process.env.REVIEW_TEAM = 'maintainers';
   try {
     const f = tiered({ labels: ['review:maintainers'], copilotApproved: false });
+    await gate({ ...f, teamClient: { rest: { pulls: f.github.rest.pulls, teams: members(['friend']) } } });
+    assert.deepEqual(f.requests, [[7, [], ['maintainers']]]);
+  } finally {
+    delete process.env.REVIEW_TEAM;
+  }
+});
+
+test('with a review team, review:human on another author PR asks the team in place of the repo owner', async () => {
+  process.env.REVIEW_TEAM = 'maintainers';
+  try {
+    const f = tiered({ labels: ['review:human'], copilotApproved: false });
     await gate({ ...f, teamClient: { rest: { pulls: f.github.rest.pulls, teams: members(['friend']) } } });
     assert.deepEqual(f.requests, [[7, [], ['maintainers']]]);
   } finally {
