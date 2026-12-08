@@ -1,0 +1,39 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { testedTree } = require('./tested-tree.js');
+
+const trees = { group: 'tree1', head: 'tree1', other: 'tree2' };
+
+async function run({ eventName, payload, groupRuns = [] }) {
+  const calls = [];
+  const github = { rest: {
+    repos: { getCommit: async ({ ref }) => ({ data: { commit: { tree: { sha: trees[ref] } } } }) },
+    pulls: { get: async ({ pull_number }) => ({ data: { head: { sha: pull_number === 7 ? 'head' : 'other' } } }) },
+    actions: {
+      listWorkflowRuns: async (args) => {
+        calls.push(args);
+        return { data: { total_count: groupRuns.length, workflow_runs: groupRuns } };
+      },
+    },
+  } };
+  const same = await testedTree({ github, repo: { owner: 'o', repo: 'r' }, eventName, payload, workflowRef: 'o/r/.github/workflows/ci.yml@refs/heads/main' });
+  return { same, calls };
+}
+
+test('a merge group whose tree matches its PR head was tested', async () => {
+  assert.equal((await run({ eventName: 'merge_group', payload: { merge_group: { head_ref: 'refs/heads/gh-readonly-queue/main/pr-7-abc123', head_sha: 'group' } } })).same, true);
+});
+
+test('a merge group whose tree differs from its PR head was not tested', async () => {
+  assert.equal((await run({ eventName: 'merge_group', payload: { merge_group: { head_ref: 'refs/heads/gh-readonly-queue/main/pr-8-abc123', head_sha: 'group' } } })).same, false);
+});
+
+test('a push of a commit that passed this workflow in the merge queue was tested', async () => {
+  const { same, calls } = await run({ eventName: 'push', payload: { after: 'pushed' }, groupRuns: [{ id: 1 }] });
+  assert.equal(same, true);
+  assert.deepEqual(calls, [{ owner: 'o', repo: 'r', workflow_id: 'ci.yml', event: 'merge_group', head_sha: 'pushed', status: 'success', per_page: 1 }]);
+});
+
+test('a push of a commit with no passing merge queue run was not tested', async () => {
+  assert.equal((await run({ eventName: 'push', payload: { after: 'pushed' } })).same, false);
+});

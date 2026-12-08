@@ -12,7 +12,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tested-tree:
+    if: github.event_name == 'merge_group' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      same: ${{ steps.compare.outputs.same }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/actions/tested-tree
+          persist-credentials: false
+      - id: compare
+        uses: ./.github/actions/tested-tree
+
   test:
+    needs: tested-tree
+    if: always() && needs.tested-tree.outputs.same != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

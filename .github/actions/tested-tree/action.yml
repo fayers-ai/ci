@@ -1,0 +1,19 @@
+name: Tested tree
+description: Output same=true when CI already tested this tree. A merge group is tested when its tree matches its PR head. A push is tested when the calling workflow passed a merge group run on the pushed commit.
+outputs:
+  same:
+    description: "true when the tree was already tested"
+    value: ${{ steps.compare.outputs.result }}
+runs:
+  using: composite
+  steps:
+    - id: compare
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        result-encoding: string
+        script: |
+          const { testedTree } = require(`${process.env.ACTION_PATH}/tested-tree.js`)
+          return String(await testedTree({ github, repo: context.repo, eventName: context.eventName, payload: context.payload, workflowRef: process.env.GITHUB_WORKFLOW_REF }))

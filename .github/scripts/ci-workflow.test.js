@@ -189,3 +189,13 @@ test('hide-outdated-copilot-reviews.yml resolves outdated Copilot threads after 
   assert.ok(hide.includes('resolveReviewThread(input: {threadId: $id})'));
   assert.match(read('templates', 'workflows', 'hide-outdated-copilot-reviews.yml'), /^ {4}workflows: \[PR review, PR event\]$/m);
 });
+
+test('the size comment caller and project automation start no run for a merge queue or push-to-main CI completion', () => {
+  assert.match(read('templates', 'workflows', 'size-comment.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI\]\n {4}types: \[completed\]\n {4}branches-ignore: \[main, 'gh-readonly-queue\/\*\*'\]\n/);
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event, PR review, Copilot\]\n {4}types: \[completed\]\n {4}branches-ignore: \['gh-readonly-queue\/\*\*'\]\n/);
+});
+
+test('ci.yml skips the test job for a tree the merge queue already tested', () => {
+  assert.match(ciWorkflow, /\n {2}tested-tree:\n {4}if: github\.event_name == 'merge_group' \|\| github\.event_name == 'push'\n[\s\S]*uses: \.\/\.github\/actions\/tested-tree\n/);
+  assert.match(ciWorkflow, /\n {2}test:\n {4}needs: tested-tree\n {4}if: always\(\) && needs\.tested-tree\.outputs\.same != 'true'\n/);
+});
