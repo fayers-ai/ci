@@ -1,12 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { testedTree } = require('./tested-tree.js');
+const { testedTree, treeOf } = require('./tested-tree.js');
 
 const trees = { group: 'tree1', head: 'tree1', other: 'tree2' };
 
-async function run({ eventName, payload, groupRuns = [] }) {
-  const calls = [];
-  const github = { rest: {
+function fakeGithub(groupRuns, calls) {
+  return { rest: {
     repos: { getCommit: async ({ ref }) => ({ data: { commit: { tree: { sha: trees[ref] } } } }) },
     pulls: { get: async ({ pull_number }) => ({ data: { head: { sha: pull_number === 7 ? 'head' : 'other' } } }) },
     actions: {
@@ -16,6 +15,11 @@ async function run({ eventName, payload, groupRuns = [] }) {
       },
     },
   } };
+}
+
+async function run({ eventName, payload, groupRuns = [] }) {
+  const calls = [];
+  const github = fakeGithub(groupRuns, calls);
   const same = await testedTree({ github, repo: { owner: 'o', repo: 'r' }, eventName, payload, workflowRef: 'o/r/.github/workflows/ci.yml@refs/heads/main' });
   return { same, calls };
 }
@@ -36,4 +40,8 @@ test('a push of a commit that passed this workflow in the merge queue was tested
 
 test('a push of a commit with no passing merge queue run was not tested', async () => {
   assert.equal((await run({ eventName: 'push', payload: { after: 'pushed' } })).same, false);
+});
+
+test('the tree output is the tree of the commit under test', async () => {
+  assert.equal(await treeOf(fakeGithub([], []), { owner: 'o', repo: 'r' }, 'other'), 'tree2');
 });

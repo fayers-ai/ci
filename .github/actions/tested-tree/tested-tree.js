@@ -19,4 +19,4 @@ async function testedTree({ github, repo, eventName, payload, workflowRef }) {
   return false;
 }
 
-module.exports = { testedTree };
+module.exports = { testedTree, treeOf };
