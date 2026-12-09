@@ -28,13 +28,13 @@ test('fixText gives the same result in either order of the registry repos and is
 });
 
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { run } = require('./repo-refs.js');
+const { tempDir } = require('./temp-dir.js');
 
 function repo(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-refs-'));
+  const dir = tempDir('repo-refs-');
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), content);
@@ -45,7 +45,7 @@ function repo(files) {
 }
 
 function registries() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-refs-registry-'));
+  const dir = tempDir('repo-refs-registry-');
   fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify(OLD));
   fs.writeFileSync(path.join(dir, 'new.json'), JSON.stringify(NEW));
   return { old: path.join(dir, 'old.json'), new: path.join(dir, 'new.json') };
@@ -102,7 +102,7 @@ test('--check with --from also flags the old owner and old names', async () => {
 });
 
 test('--check and --fix skip tracked symlinks', async () => {
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-refs-outside-'));
+  const outside = tempDir('repo-refs-outside-');
   fs.writeFileSync(path.join(outside, 'x.md'), 'github.com/acme/tool\n');
   const dir = repo({});
   fs.symlinkSync(path.join(outside, 'x.md'), path.join(dir, 'link.md'));

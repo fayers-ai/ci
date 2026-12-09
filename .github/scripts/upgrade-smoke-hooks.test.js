@@ -4,11 +4,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { tempDir } = require('./temp-dir.js');
 
 const script = path.join(__dirname, 'upgrade-smoke-hooks.sh');
 
 function run(commands, args = [], env = {}) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-smoke-hooks-')));
+  const home = fs.realpathSync(tempDir('upgrade-smoke-hooks-'));
   fs.mkdirSync(path.join(home, '.claude'));
   const hooks = { PreToolUse: [{ hooks: commands.map((command) => ({ type: 'command', command })) }] };
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks }));

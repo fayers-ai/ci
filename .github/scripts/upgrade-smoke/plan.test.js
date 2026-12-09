@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { tempDir } = require('../temp-dir.js');
 
 const script = path.join(__dirname, 'plan.sh');
 
 function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' }, prReadable = true }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-smoke-plan-'));
+  const dir = tempDir('upgrade-smoke-plan-');
   const compare = {
     commits: commits.map((message) => ({ commit: { message } })),
     files: Object.entries(files).map(([filename, patch]) => ({ filename, patch })),

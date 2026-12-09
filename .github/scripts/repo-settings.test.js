@@ -1,9 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { SETTINGS, diff, normalise, run, snapshot } = require('./repo-settings.js');
+const { tempDir } = require('./temp-dir.js');
 
 const RULESET = {
   id: 7,
@@ -62,7 +61,7 @@ test('snapshot keeps the key settings and each ruleset by name, without ids, tim
 });
 
 test('run --write saves the live state and --check passes on it, ignoring order, then fails on drift', async () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'repo-settings-')), 'repo-settings.json');
+  const file = path.join(tempDir('repo-settings-'), 'repo-settings.json');
   await run(['--write'], fakeApi(), file);
   await run(['--check'], fakeApi([...RULESET.rules].reverse()), file);
   await assert.rejects(run(['--check'], fakeApi([{ type: 'deletion' }]), file), /rulesets\.main\.rules: want .*non_fast_forward.*, got \[\{"type":"deletion"\}\]/);

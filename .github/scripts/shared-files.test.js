@@ -1,15 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { renderFiles, sync } = require('./shared-files.js');
+const { tempDir } = require('./temp-dir.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 
 test('sync writes every shared file to its place in the caller repo', () => {
-  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-files-'));
+  const target = tempDir('shared-files-');
   const workflow = path.join(target, '.github', 'workflows', 'project-automation.yml');
   fs.mkdirSync(path.dirname(workflow), { recursive: true });
   fs.writeFileSync(workflow, 'jobs:\n  automate:\n    with:\n      own-input: kept\n');
@@ -30,7 +30,7 @@ test('sync writes every shared file to its place in the caller repo', () => {
 });
 
 test('sync writes the caller stubs that call the ci workflows of the same name', (t) => {
-  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-files-'));
+  const target = tempDir('shared-files-');
   t.after(() => fs.rmSync(target, { recursive: true }));
   const { owner, ci } = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'repos.json'), 'utf8'));
   sync(target, 'memory');
@@ -41,7 +41,7 @@ test('sync writes the caller stubs that call the ci workflows of the same name',
 });
 
 test("the synced names module gives each tool's repo, package and command, and the caller's own", (t) => {
-  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-files-'));
+  const target = tempDir('shared-files-');
   t.after(() => fs.rmSync(target, { recursive: true }));
   sync(target, 'hooks');
   const registryFile = path.join(target, 'src/cline_hooks/state/repos.json');
@@ -65,7 +65,7 @@ test("the synced names module gives each tool's repo, package and command, and t
 });
 
 test('the shared files include the Copilot setup steps, and sync ignores their checkouts', (t) => {
-  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-files-'));
+  const target = tempDir('shared-files-');
   t.after(() => fs.rmSync(target, { recursive: true }));
   const copilot = renderFiles('memory').find(({ to }) => to === '.github/workflows/copilot-setup-steps.yml');
   assert.ok(copilot?.content.includes('          repository: ${{ github.repository_owner }}/hooks\n'));
