@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { tempDir } = require('./temp-dir.js');
 
 const script = path.join(__dirname, 'upgrade-smoke-versions.sh');
 
 function run({ installed, before, now, registry: text, args, limited = 0, limitError = 'HTTP 403: API rate limit exceeded for installation' }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-smoke-versions-'));
+  const dir = tempDir('upgrade-smoke-versions-');
   const registry = path.join(dir, 'repos.json');
   fs.writeFileSync(registry, text ?? JSON.stringify({ repos: Object.keys(installed).map((name) => ({ package: name, repo: `${name}-repo` })) }));
   const python = path.join(dir, 'python');

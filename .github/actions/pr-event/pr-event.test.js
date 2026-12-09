@@ -1,16 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { load, apply, PR_EVENT_WORKFLOW, PR_EVENT_PATH, PR_ACTIONS } = require('./pr-event.js');
+const { tempDir } = require('../../scripts/temp-dir.js');
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', '..', ...parts), 'utf8');
 const repo = { owner: 'fayers-ai', repo: 'prompts' };
 const HEAD = { sha: 'abc', repo: { full_name: 'someone/prompts' } };
 
 function setup({ event, pr = {}, run = {} } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-event-'));
+  const dir = tempDir('pr-event-');
   const artifact = path.join(dir, 'artifact');
   fs.mkdirSync(artifact);
   if (event !== undefined) fs.writeFileSync(path.join(artifact, 'event.json'), typeof event === 'string' ? event : JSON.stringify(event));
@@ -147,7 +147,7 @@ test('other events pass through unchanged', async () => {
 });
 
 test('apply swaps in the saved event and leaves the context alone without one', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-event-'));
+  const dir = tempDir('pr-event-');
   const file = path.join(dir, 'pr-event.json');
   const context = { eventName: 'workflow_run', payload: { workflow_run: {} } };
   apply(context, file);

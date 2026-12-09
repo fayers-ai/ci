@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { report, reportForRun } = require('./benchmark-comment.js');
+const { tempDir } = require('./temp-dir.js');
 
 const MARKER = '<!-- benchmark-size -->';
 
 function setup(markdown, { comments = [], failWith } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'benchmark-'));
+  const dir = tempDir('benchmark-');
   fs.writeFileSync(path.join(dir, 'benchmark.md'), markdown);
   fs.writeFileSync(path.join(dir, 'pr-number'), '7\n');
   const calls = { create: [], update: [], warnings: [] };

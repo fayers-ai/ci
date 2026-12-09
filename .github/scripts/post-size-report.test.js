@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { report, reportForRun } = require('./post-size-report.js');
+const { tempDir } = require('./temp-dir.js');
 
 const MARKER = '<!-- prompt-size-report -->';
 
 function setup(markdown, { draft = false, comments = [], failWith } = {}) {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'size-report-')), 'report.md');
+  const file = path.join(tempDir('size-report-'), 'report.md');
   fs.writeFileSync(file, markdown);
   const calls = { create: [], update: [], summary: [], warnings: [] };
   const fail = async () => {
@@ -135,7 +135,7 @@ test('counts the marker toward the comment size cap', async () => {
 });
 
 function runSetup(prNumber, { prHeadSha = 'abc', runHeadSha = 'abc' } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'size-artifact-'));
+  const dir = tempDir('size-artifact-');
   fs.writeFileSync(path.join(dir, 'size-report.md'), 'changes\n');
   fs.writeFileSync(path.join(dir, 'pr-number'), `${prNumber}\n`);
   const { args, calls } = setup('');
