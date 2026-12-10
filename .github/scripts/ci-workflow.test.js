@@ -183,6 +183,26 @@ test('hide-outdated-copilot-reviews.yml names the Copilot reviewer without a dow
   assert.doesNotMatch(hide, /curl/);
 });
 
+test('hide-outdated-copilot-reviews uses the app token, skips review-requested and dequeued runs and cancels superseded runs', () => {
+  const hide = read('.github', 'workflows', 'hide-outdated-copilot-reviews.yml');
+  const template = read('templates', 'workflows', 'hide-outdated-copilot-reviews.yml');
+  for (const secret of ['APP_CLIENT_ID', 'APP_PRIVATE_KEY', 'CI_BOT_CLIENT_ID', 'CI_BOT_PRIVATE_KEY']) {
+    assert.match(hide, new RegExp(`^ {6}${secret}:\\n {8}required: false$`, 'm'), secret);
+    assert.ok(template.includes(`${secret}: \${{ secrets.${secret} }}`), secret);
+  }
+  assert.ok(hide.includes('uses: fayers-ai/ci/.github/actions/app-token@main'));
+  assert.match(hide, /^ {10}GH_TOKEN: \$\{\{ steps\.app\.outputs\.token \|\| github\.token \}\}$/m);
+  for (const prefix of ['review-requested-', 'dequeued-']) {
+    assert.ok(hide.includes(`!startsWith(github.event.workflow_run.display_title, '${prefix}')`), prefix);
+  }
+  assert.ok(
+    template.includes(
+      'group: hide-outdated-copilot-reviews-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}',
+    ),
+  );
+  assert.match(template, /^ {2}cancel-in-progress: true$/m);
+});
+
 test('hide-outdated-copilot-reviews.yml resolves outdated Copilot threads after each review or PR event', () => {
   const hide = read('.github', 'workflows', 'hide-outdated-copilot-reviews.yml');
   assert.ok(hide.includes('select((.isResolved | not) and .isOutdated and .comments.nodes[0].author.login == \\"${AUTHOR%\\[bot\\]}\\")'));

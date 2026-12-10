@@ -2,15 +2,34 @@ name: Hide outdated Copilot reviews
 
 on:
   workflow_call:
+    secrets:
+      APP_CLIENT_ID:
+        required: false
+      APP_PRIVATE_KEY:
+        required: false
+      CI_BOT_CLIENT_ID:
+        required: false
+      CI_BOT_PRIVATE_KEY:
+        required: false
 
 permissions: {}
 
 jobs:
   hide:
+    if: >-
+      !startsWith(github.event.workflow_run.display_title, 'review-requested-') &&
+      !startsWith(github.event.workflow_run.display_title, 'dequeued-')
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
     steps:
+      - id: app
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
       - run: |
           PR=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$HEAD_OWNER:$BRANCH" --jq ".[] | select(.head.sha == \"$SHA\") | .number")
           [ -n "$PR" ] || exit 0
@@ -29,7 +48,7 @@ jobs:
             gh api graphql -f id="$thread" -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { clientMutationId } }'
           done
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           REPO: ${{ github.repository }}
           HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
