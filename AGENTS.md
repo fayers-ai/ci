@@ -84,7 +84,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 ## Releases
 
-- A daily run of `releases.yml` enables auto-merge on each release PR. It uses the org app, or the RELEASER app when the org app is not set.
+- A daily run of `releases.yml`, or a manual run with the `auto-merge` input set, enables auto-merge on each release PR. It uses the org app, or the RELEASER app when the org app is not set.
 - `release-please.yml` writes the release note credits.
 - `thanks.js` groups entries by scope under `#### scope` headings in the release PR body, the release body and the newest version of `CHANGELOG.md` on the release branch. It looks up the PR credits `LOOKUP_BATCH` commits at a time. It commits `CHANGELOG.md` only when the text changes. `release-please.yml` runs the auto-merge step after that commit. With `always-update`, each run rebuilds the release branch and commits the grouped `CHANGELOG.md` again, so each run pushes twice.
 - Each repo calls `release-dispatch.yml` on push to main, which triggers `releases.yml` for that repo.

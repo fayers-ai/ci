@@ -9,6 +9,11 @@ on:
         description: Repository to release, defaults to all
         required: false
         type: string
+      auto-merge:
+        description: Enable auto-merge on release PRs
+        required: false
+        type: boolean
+        default: false
   repository_dispatch:
     types: [release-please]
 
@@ -46,7 +51,7 @@ jobs:
     uses: ./.github/workflows/release-please.yml
     with:
       repo: ${{ matrix.repo }}
-      auto-merge: ${{ github.event_name == 'schedule' }}
+      auto-merge: ${{ github.event_name == 'schedule' || inputs.auto-merge == true }}
     secrets:
       APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
