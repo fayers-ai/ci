@@ -7,7 +7,7 @@ const { tempDir } = require('../temp-dir.js');
 
 const script = path.join(__dirname, 'plan.sh');
 
-function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' }, prReadable = true }) {
+function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' }, prReadable = true, limited = 0 }) {
   const dir = tempDir('upgrade-smoke-plan-');
   const compare = {
     commits: commits.map((message) => ({ commit: { message } })),
@@ -17,6 +17,8 @@ function plan({ event, commits = ['fix: a change'], files = {}, trees = { group:
   fs.writeFileSync(
     path.join(dir, 'gh'),
     `#!/bin/sh
+echo >> '${dir}/calls'
+if [ "$(wc -l < '${dir}/calls')" -le ${limited} ]; then echo 'HTTP 403: API rate limit exceeded for installation' >&2; exit 1; fi
 case "$2" in
 */compare/*) cat '${dir}/compare.json' ;;
 */pulls/7) ${prReadable ? 'echo prhead' : 'exit 1'} ;;
@@ -37,6 +39,7 @@ esac
     GROUP_REF: 'refs/heads/gh-readonly-queue/main/pr-7-0123abc',
     CALLER: '.github/workflows/ci.yml',
     RECIPES: 'test test-ts',
+    RETRY_DELAYS: '0 0',
   };
   const result = spawnSync('sh', [script], { env, encoding: 'utf8' });
   assert.strictEqual(result.status, 0, result.stderr);
@@ -68,4 +71,8 @@ test('a PR runs macOS on a changed macos-test line or recipe header, not a recip
 
 test('a push runs both jobs, with no API call', () => {
   assert.strictEqual(plan({ event: 'push' }), 'ubuntu=true\nmacos=true\n');
+});
+
+test('a rate-limited API read is retried', () => {
+  assert.strictEqual(plan({ event: 'pull_request', limited: 2 }), 'ubuntu=true\nmacos=false\n');
 });

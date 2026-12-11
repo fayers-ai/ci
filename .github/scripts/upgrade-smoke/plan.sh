@@ -4,10 +4,25 @@
 # matches the head of its PR, which passed the same checks, else runs Ubuntu only.
 # A PR runs Ubuntu, and macOS too on a change to the caller's macos-test line or a $RECIPES recipe header.
 # A push runs both.
+# An API read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
 # Reads $EVENT, $REPO, $BASE_SHA, $HEAD_SHA, $GROUP_REF, $CALLER and $RECIPES.
 set -eu
-compare() { diff="$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA")"; }
-tree() { gh api "repos/$REPO/commits/$1" --jq .commit.tree.sha; }
+api() {
+    for delay in ${RETRY_DELAYS-10 30 60} ''; do
+        if out="$(gh api "$@" 2>"$errors")"; then
+            printf '%s\n' "$out"
+            return
+        fi
+        grep -qiE 'rate limit|HTTP 429' "$errors" && [ -n "$delay" ] || break
+        sleep "$delay"
+    done
+    cat "$errors" >&2
+    return 1
+}
+errors="$(mktemp)"
+trap 'rm "$errors"' EXIT
+compare() { diff="$(api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA")"; }
+tree() { api "repos/$REPO/commits/$1" --jq .commit.tree.sha; }
 patch_has() { printf '%s' "$diff" | jq -r --arg file "$1" '.files[] | select(.filename == $file) | .patch // ""' | grep -Eq "$2"; }
 ubuntu=true
 macos=false
@@ -18,7 +33,7 @@ merge_group)
         macos=true
     else
         pr="$(printf '%s' "$GROUP_REF" | sed -n 's|.*/pr-\([0-9][0-9]*\)-[0-9a-f]*$|\1|p')"
-        if [ -n "$pr" ] && [ "$(tree "$HEAD_SHA")" = "$(tree "$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)")" ]; then
+        if [ -n "$pr" ] && [ "$(tree "$HEAD_SHA")" = "$(tree "$(api "repos/$REPO/pulls/$pr" --jq .head.sha)")" ]; then
             ubuntu=false
         fi
     fi

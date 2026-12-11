@@ -56,7 +56,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 ## Composite actions
 
 - `setup` installs uv, just and Node, then pnpm and the pnpm packages when `pnpm-lock.yaml` exists, then runs `uv sync --locked` when `uv.lock` exists.
-- `tested-tree` outputs `same=true` when CI already tested the tree: for a merge group whose tree matches its PR head, and for a push whose commit passed the calling workflow in a merge group run. This repo's `ci.yml` skips its `test` job then. It also outputs `tree`, the tree sha of the commit the run tests.
+- `tested-tree` outputs `same=true` when CI already tested the tree: for a merge group whose tree matches its PR head, and for a push whose commit passed the calling workflow in a merge group run. This repo's `ci.yml` skips its `test` job then. It also outputs `tree`, the tree sha of the commit the run tests. It retries a read that hits a rate limit or a 429 response after the `retry-after` or `x-ratelimit-reset` header wait, else after 10, 30 and 60 seconds, each wait at most 120 seconds.
 - `prompt-check` checks the prompts and saves the size report on a pull request. It reads `repos.json` from its own commit. `prompt-checks.yml` runs it at its own workflow commit.
 
 ## Blocked PRs
@@ -120,7 +120,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 ## Upgrade smoke
 
 - Callers run `upgrade-smoke.yml` with `workflow_call`.
-- Job `plan` runs `.github/scripts/upgrade-smoke/plan.sh` through the GitHub API, with no checkout, and picks the jobs to run. Job `upgrade-smoke` runs on Ubuntu. Job `upgrade-smoke-macos` runs the same steps through YAML anchors on macOS. A merge group with a `chore(main): release` commit runs both. Any other merge group skips macOS, and skips Ubuntu too when its tree matches the head of its PR. A PR runs Ubuntu, and runs macOS only when it changes a `macos-test:` line in the calling workflow or a header line of one of the `macos-test` recipes in the justfile. A push runs both. A skipped job's required check passes, and a failed `plan` runs both. Each job times out after 30 minutes. On a release PR, every job skips, and its merge group runs both.
+- Job `plan` runs `.github/scripts/upgrade-smoke/plan.sh` through the GitHub API, with no checkout, and picks the jobs to run. It retries an API read that hits a rate limit or a 429 response after 10, 30 and 60 seconds. Job `upgrade-smoke` runs on Ubuntu. Job `upgrade-smoke-macos` runs the same steps through YAML anchors on macOS. A merge group with a `chore(main): release` commit runs both. Any other merge group skips macOS, and skips Ubuntu too when its tree matches the head of its PR. A PR runs Ubuntu, and runs macOS only when it changes a `macos-test:` line in the calling workflow or a header line of one of the `macos-test` recipes in the justfile. A push runs both. A skipped job's required check passes, and a failed `plan` runs both. Each job times out after 30 minutes. On a release PR, every job skips, and its merge group runs both.
 - With the `macos-test` input, the macOS job runs the `setup` action and then each of those just recipes in its own `just` call before the smoke steps. The smoke steps then use the Node version of the ci repo's `.node-version`.
 - HOME, the XDG folders and `LLM_PROMPTS_HOME` point at a temporary folder.
 - Shims make `sudo`, `systemctl` and `launchctl` fail, so `mcp-memory setup-service` installs no system service. The shims stay on PATH for the caller's recipes.
