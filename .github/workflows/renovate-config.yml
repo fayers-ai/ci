@@ -21,7 +21,7 @@ jobs:
       contents: read
     env:
       # renovate: datasource=npm depName=renovate
-      RENOVATE_VERSION: 45.24.5
+      RENOVATE_VERSION: 45.24.7
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
