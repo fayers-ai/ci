@@ -1,5 +1,6 @@
 {
   "owner": "fayers-ai",
+  "shared": ".github",
   "ci": "ci",
   "apps": ["alexfayers-auto-cd", "fayers-ai-ci"],
   "repos": [

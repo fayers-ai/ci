@@ -4,9 +4,10 @@ const { keepWithInputs } = require('./keep-with-inputs.js');
 const { copilotSetupSteps, ignoreDeps } = require('./copilot-setup-steps.js');
 
 const ROOT = path.join(__dirname, '..', '..');
-const readOwn = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const readFrom = (root, file) => fs.readFileSync(path.join(root, file), 'utf8');
+const readOwn = (file) => readFrom(ROOT, file);
 
-function renderFiles(repo) {
+function renderFiles(repo, sharedRoot = process.env.SHARED_ROOT ?? ROOT) {
   const registry = JSON.parse(readOwn('.github/repos.json'));
   const { owner, ci, repos } = registry;
   const { id, package: pkg, 'paths-dir': pathsDir } = repos.find((entry) => entry.repo === repo) ?? {};
@@ -15,9 +16,9 @@ function renderFiles(repo) {
   const fill = (text) => text.replace(/\{([\w-]+)\}/g, (_, key) => values[key]);
   return JSON.parse(readOwn('.github/shared-files.json'))
     .filter(({ to = '', replace = {} }) => [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
-    .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false }) => ({
+    .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false, source = 'ci' }) => ({
       to: fill(to),
-      content: Object.entries(replace).reduce((text, [old, value]) => text.replaceAll(old, fill(value)), readOwn(from)),
+      content: Object.entries(replace).reduce((text, [old, value]) => text.replaceAll(old, fill(value)), readFrom(source === 'shared' ? sharedRoot : ROOT, from)),
       keepCallerInputs,
     }))
     .concat({ to: '.github/workflows/copilot-setup-steps.yml', content: copilotSetupSteps(readOwn('templates/copilot-setup-steps.yml'), registry, repo), keepCallerInputs: false });
