@@ -3,6 +3,8 @@ const { RELEASE_BRANCH_PREFIX } = require('../../scripts/constants.js');
 // Re-derive these IDs with: gh project field-list 1 --owner fayers-ai --format json
 const PROJECT_ID = 'PVT_kwDOFaWrSc4Bt8Y6';
 const STATUS_FIELD_ID = 'PVTSSF_lADOFaWrSc4Bt8Y6zhsDQ8w';
+const START_DATE_FIELD_ID = 'PVTF_lADOFaWrSc4Bt8Y6zhtn3tI';
+const TARGET_DATE_FIELD_ID = 'PVTF_lADOFaWrSc4Bt8Y6zhtn3tM';
 const STATUS_OPTION = {
   IN_PROGRESS: '47fc9ee4',
   REVIEW: '432b1b61',
@@ -49,9 +51,10 @@ function resolveStatus(pr, requirementsMet) {
   return isApproved(pr, requirementsMet) ? STATUS_OPTION.APPROVED : STATUS_OPTION.REVIEW;
 }
 
-const PROJECT_ITEM_FIELDS = 'projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } } }';
+const DATE_VALUE = '{ ... on ProjectV2ItemFieldDateValue { date } }';
+const PROJECT_ITEM_FIELDS = `projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } startDate: fieldValueByName(name: "Start date") ${DATE_VALUE} targetDate: fieldValueByName(name: "Target date") ${DATE_VALUE} } }`;
 
-const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid labels(first: 50) { nodes { name } }`;
+const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid labels(first: 50) { nodes { name } } closingIssuesReferences(first: 10) { nodes { id state ${PROJECT_ITEM_FIELDS} } }`;
 
 async function fetchPr(github, { owner, repo, number }, extraFields = '') {
   const { repository } = await github.graphql(
@@ -103,6 +106,35 @@ async function setStatus(github, pr, optionId) {
   );
 }
 
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function setDate(github, target, fieldId, key) {
+  const item = projectItem(target);
+  if (item?.[key]?.date) {
+    return;
+  }
+  const itemId = item?.id ?? await addToProject(github, target.id);
+
+  await github.graphql(
+    `mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $date: Date!) {
+      updateProjectV2ItemFieldValue(
+        input: {
+          projectId: $projectId
+          itemId: $itemId
+          fieldId: $fieldId
+          value: { date: $date }
+        }
+      ) {
+        projectV2Item { id }
+      }
+    }`,
+    { projectId: PROJECT_ID, itemId, fieldId, date: today() }
+  );
+}
+
+const setStartDate = (github, target) => setDate(github, target, START_DATE_FIELD_ID, 'startDate');
+const setTargetDate = (github, target) => setDate(github, target, TARGET_DATE_FIELD_ID, 'targetDate');
+
 async function findPullRequest(github, { payload, repo }) {
   if (payload.issue) {
     return (await github.rest.pulls.get({ ...repo, pull_number: payload.issue.number })).data;
@@ -135,6 +167,11 @@ async function syncPr(github, repo, pr, core) {
     return;
   }
   await setStatus(github, pr, resolveStatus(pr, await hasReviewRequirements(github, repo, pr.headRefOid)));
+  if (pr.state === 'OPEN') {
+    for (const issue of (pr.closingIssuesReferences?.nodes ?? []).filter(({ state }) => state === 'OPEN')) {
+      await setStartDate(github, issue);
+    }
+  }
 }
 
 async function listOpen(github, { owner, repo }, connection, fields) {
@@ -196,17 +233,35 @@ async function syncIssueStatus({ github, repo, issue, core }) {
     core.info(`No board status named ${status?.name}: skipping.`);
     return;
   }
-  await setStatus(github, { id: issue.node_id, projectItems }, option.id);
+  const target = { id: issue.node_id, projectItems };
+  await setStatus(github, target, option.id);
+  if (option.id === STATUS_OPTION.IN_PROGRESS) {
+    await setStartDate(github, target);
+  } else if (option.id === STATUS_OPTION.DONE) {
+    await setTargetDate(github, target);
+  }
+}
+
+async function syncClosedIssue({ github, issue }) {
+  const { issue: { projectItems } } = await github.graphql(
+    `query($issueId: ID!) {
+      issue: node(id: $issueId) { ... on Issue { ${PROJECT_ITEM_FIELDS} } }
+    }`,
+    { issueId: issue.node_id }
+  );
+  const target = { id: issue.node_id, projectItems };
+  await setStatus(github, target, STATUS_OPTION.DONE);
+  await setTargetDate(github, target);
 }
 
 async function syncIssue({ github, context: { payload, repo }, core }) {
   const { action, changes, issue } = payload;
-  if (action === 'closed') {
-    return;
-  }
   if (isBotIssue(issue, issue.user?.type)) {
     core.info('Bot issue: skipping.');
     return;
+  }
+  if (action === 'closed') {
+    return syncClosedIssue({ github, issue });
   }
   if (action === 'transferred' && changes.new_repository.private) {
     core.info('Transferred to a private repo: skipping.');
@@ -233,4 +288,4 @@ async function sync({ github, context, core }) {
   await syncPr(github, context.repo, pr, core);
 }
 
-module.exports = { PROJECT_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, resolveStatus, setStatus, sync };
+module.exports = { PROJECT_ID, STATUS_FIELD_ID, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, resolveStatus, setStatus, sync };
