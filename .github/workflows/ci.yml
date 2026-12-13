@@ -37,10 +37,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/.github
+          path: shared
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
       - run: node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
+        env:
+          SHARED_ROOT: ${{ github.workspace }}/shared
       - name: Read the biome version
         id: biome
         run: |

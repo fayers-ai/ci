@@ -7,6 +7,7 @@ const { renderFiles, sync } = require('./shared-files.js');
 const { tempDir } = require('./temp-dir.js');
 
 const ROOT = path.join(__dirname, '..', '..');
+process.env.SHARED_ROOT ??= require('./fixture/shared-root.js').sharedRootFixture();
 
 test('sync writes every shared file to its place in the caller repo', () => {
   const target = tempDir('shared-files-');
@@ -108,4 +109,36 @@ test('renderFiles reads shared files from the shared root and ci files from this
   assert.strictEqual(files.get('.github/PULL_REQUEST_TEMPLATE.md'), 'from the shared root: .github/PULL_REQUEST_TEMPLATE.md');
   assert.strictEqual(files.get('LICENSE'), 'from the shared root: templates/LICENSE');
   assert.strictEqual(files.get('.github/pr-body.json'), fs.readFileSync(path.join(ROOT, '.github', 'pr-body.json'), 'utf8'));
+});
+
+const CI_SOURCE_DIRS = ['.github/workflows/', '.github/actions/', '.github/scripts/', 'templates/workflows/'];
+const CI_DATA_FILES = ['.node-version', '.github/repos.json', '.github/review.json', '.github/pr-body.json'];
+const sharedFileEntries = () => JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'shared-files.json'), 'utf8'));
+
+test('a ci source entry is CI code or CI data', () => {
+  const misplaced = sharedFileEntries()
+    .filter(({ source }) => source === 'ci')
+    .map(({ from }) => from)
+    .filter(
+      (from) =>
+        !CI_SOURCE_DIRS.some((dir) => from.startsWith(dir)) &&
+        from !== 'templates/copilot-setup-steps.yml' &&
+        !CI_DATA_FILES.includes(from),
+    );
+  assert.deepStrictEqual(misplaced, []);
+});
+
+test('ci holds a copy of a file shared from the .github repo only when it syncs one to itself', () => {
+  const copies = sharedFileEntries()
+    .filter(({ source, 'to-ci': toCi }) => source === 'shared' && !toCi)
+    .map(({ from }) => from)
+    .filter((from) => fs.existsSync(path.join(ROOT, from)));
+  assert.deepStrictEqual(copies, []);
+});
+
+test('ci gets only the entries marked to-ci, and no copilot setup steps', () => {
+  const { ci } = JSON.parse(fs.readFileSync(path.join(ROOT, '.github/repos.json'), 'utf8'));
+  const expected = sharedFileEntries().filter((entry) => entry['to-ci']).map(({ from, to = from }) => to);
+  assert.ok(expected.length > 0);
+  assert.deepStrictEqual(renderFiles(ci).map(({ to }) => to), expected);
 });

@@ -1,11 +1,11 @@
 # Agent instructions
 
-Rules for changing this repo. The README is for users. Rules shared by every repo are in [.github/AGENTS.shared.md](.github/AGENTS.shared.md).
+Rules for changing this repo. The README is for users. Rules shared by every repo are in [.github/AGENTS.shared.md](https://github.com/fayers-ai/.github/blob/main/AGENTS.shared.md).
 
 ## Tests
 
 ```sh
-node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
+SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
 ```
 
 CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, with the rules in `biome.json` and the version from its `$schema` URL. The job fails when that URL is not `https://biomejs.dev/schemas/X.Y.Z/schema.json`.
@@ -14,7 +14,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 - `.github/shared-files.json` lists the files that `sync-shared-files.yml` copies to fayers-ai/prompts, fayers-ai/hooks and fayers-ai/memory, with their place in the caller and their text replacements. `.github/scripts/shared-files.js` writes them, and also writes `.github/workflows/copilot-setup-steps.yml`, built per repo from `templates/copilot-setup-steps.yml` by `copilot-setup-steps.js`.
   - The `pr-template-check` status is the drift check: it checks that each shared file a caller PR changes matches, and fails when the PR deletes one.
-  - `templates/paths/*.py` go to each repo's own folder (`paths-dir` in `.github/repos.json`). The files import nothing from a repo package. `names.py` gives each tool's `repo`, `package` and `command` from the synced `repos.json`, and `OWN` for the caller.
+  - `templates/paths/*.py` in fayers-ai/.github go to each repo's own folder (`paths-dir` in `.github/repos.json`). The files import nothing from a repo package. `names.py` gives each tool's `repo`, `package` and `command` from the synced `repos.json`, and `OWN` for the caller.
   - `pr-body.js` is the one PR body checker. `pr-body.json` holds the optional sections, the yappy tiers and the lockfiles.
   - Run as `node pr-body.js`, it reads `{"template", "body"}` JSON on stdin and prints the unfilled required sections and whether a `<!--` is left.
   - In `.github/review.json`, `approvalComment` is the owner approval comment text that `codeowner-review` accepts on the owner's own PRs, and `owner` is the repo owner's login. Without it, the account that owns the repo is the repo owner.
@@ -33,9 +33,9 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
   - A login in `apps` with `[bot]` added passes `codeowner-review` without a review on the shared-files and release branches.
   - Shared workflows take the ci repo from `job.workflow_repository`, not from a literal name.
 - `.github/scripts/constants.js` holds the release and shared-files branch names, the Renovate branches that need no review and the Copilot reviewer login. Workflows still name the release and shared-files branches and the Copilot login, and `ci-workflow.test.js` checks each workflow copy matches.
-- `.node-version` sets the Node version of CI and the upgrade smoke job. `sync-shared-files.yml` copies it to each repo. The shared Renovate preset `default.json` skips every file the sync writes, `.node-version` included, and `ci-workflow.test.js` checks the list. Only this repo's `renovate.json` updates them, in the canonical copies.
+- `.node-version` sets the Node version of CI and the upgrade smoke job. `sync-shared-files.yml` copies it to each repo. The shared Renovate preset `default.json` in fayers-ai/.github skips every file the sync writes, `.node-version` included. Only this repo's `renovate.json` updates them, in the canonical copies.
 - The upgrade smoke and prompt checks workflows read `repos.json` and `.node-version` at their own workflow commit.
-- `templates/renovate.json` is the stub `renovate.json` the sync writes to every repo in `.github/repos.json`. It only extends `github>fayers-ai/ci`, so a repo setting goes in `default.json`. This repo is not in the registry, so its own `renovate.json` is never overwritten. `default.json` scopes the prompts-only rules to `fayers-ai/prompts` with `matchRepositories`: the `pi/settings.json` regex manager matches only a file of that name, and the pi extensions group and the `1 day` `minimumReleaseAge` use `matchRepositories`.
+- `templates/renovate.json` in fayers-ai/.github is the stub `renovate.json` the sync writes to every repo in `.github/repos.json`. It only extends `github>fayers-ai/ci`, so a repo setting goes in `default.json` in fayers-ai/.github. This repo is not in the registry, so its own `renovate.json` is never overwritten. `default.json` scopes the prompts-only rules to `fayers-ai/prompts` with `matchRepositories`: the `pi/settings.json` regex manager matches only a file of that name, and the pi extensions group and the `1 day` `minimumReleaseAge` use `matchRepositories`.
 - This repo's `renovate.json` keeps the shared preset's automerge. One regex manager in it updates the Renovate version pin in `renovate-config.yml`, which runs only on a change to the Renovate config. Another updates the biome version in the `$schema` URL of `biome.json`.
 - To add a repo, add its entry to `.github/repos.json`, run `.github/scripts/repo-settings.js --write` and commit the file, then link the repo to org project 1 with the GraphQL mutation `linkProjectV2ToRepository`. An unlinked repo's items never reach the project.
 
