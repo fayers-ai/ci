@@ -49,10 +49,10 @@ The gain is a clear boundary. A reader knows where a file lives from its kind, a
 
 Do the move as its own PRs, in this order. This ADR moves no files.
 
-1. Add the existing `fayers-ai/.github` repo to `repos.json`.
+1. Update `upgrade-smoke-versions.sh` and the other consumers that treat every `repos.json` entry as a released tool, so they skip `.github`. Then add the existing `fayers-ai/.github` repo to `repos.json`.
 2. Move the non-CI files and update the sync, `shared-files.json` and `repo-refs.js`.
 3. Let the sync PR change each caller's `extends`. Keep the old `ci` preset until every caller merges.
-4. Remove the old files from `ci`.
+4. Change `renovate.json` in `ci` to extend the new preset, since the sync does not reach `ci`. Then remove the old files from `ci`.
 5. Add the `ci` check that blocks new non-CI synced files.
 
 Option 1 and option 2 are not chosen. Option 1 leaves non-CI files mixed with CI. Option 2 changes every `uses:` ref.
