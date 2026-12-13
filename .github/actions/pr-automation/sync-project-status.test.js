@@ -15,6 +15,19 @@ test('an open PR with an unresolved review thread is In Progress, even when appr
   assert.equal(resolveStatus({ ...openPr, ...resolved }), '432b1b61');
 });
 
+test('a human review comment on the head commit keeps an open PR In Progress until the author pushes or re-requests review', () => {
+  const review = (over = {}) => ({ state: 'COMMENTED', body: 'Please rename this', author: { login: 'rev', __typename: 'User' }, commit: { oid: 'head' }, ...over });
+  const pr = (reviews, over = {}) => ({ ...openPr, headRefOid: 'head', author: { login: 'me' }, reviewRequests: { nodes: [] }, reviews: { nodes: reviews }, ...over });
+  assert.equal(resolveStatus(pr([review()])), '47fc9ee4');
+  assert.equal(resolveStatus(pr([review()]), true), '47fc9ee4');
+  assert.equal(resolveStatus(pr([review({ commit: { oid: 'old' } })])), '432b1b61');
+  assert.equal(resolveStatus(pr([review({ body: '' })])), '432b1b61');
+  assert.equal(resolveStatus(pr([review({ author: { login: 'bot', __typename: 'Bot' } })])), '432b1b61');
+  assert.equal(resolveStatus(pr([review({ author: { login: 'me', __typename: 'User' } })])), '432b1b61');
+  assert.equal(resolveStatus(pr([review(), review({ state: 'APPROVED', body: '' })])), '432b1b61');
+  assert.equal(resolveStatus(pr([review()], { reviewRequests: { nodes: [{ requestedReviewer: { login: 'rev' } }] } })), '432b1b61');
+});
+
 test('open draft PR maps to In Progress and open ready PR to Review', () => {
   assert.equal(resolveStatus({ ...openPr, isDraft: true }), '47fc9ee4');
   assert.equal(resolveStatus(openPr), '432b1b61');
