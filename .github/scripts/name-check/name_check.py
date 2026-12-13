@@ -234,9 +234,8 @@ def main(argv=None):
             print(f"name-check: wrote {allow_path}")
     else:
         problems += compare(counts, allowed)
-    if args.base_allowlist:
-        base_path = Path(args.base_allowlist)
-        base = json.loads(base_path.read_text(encoding="utf-8")) if base_path.exists() else {}
+    if args.base_allowlist and Path(args.base_allowlist).exists():
+        base = json.loads(Path(args.base_allowlist).read_text(encoding="utf-8"))
         problems += raised(allowed, base)
 
     for problem in problems:
