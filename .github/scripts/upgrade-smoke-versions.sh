@@ -3,6 +3,7 @@
 # Otherwise, checks that each tool in the registry $1 is installed in the Python $2 at its latest release:
 # the tag in $LATEST from before the install, or the latest tag of $OWNER/<repo> now.
 # A release read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
+# A tool the installed release does not have is skipped with a notice.
 # A repo with no release yet ("release not found") is skipped with a notice. Any other read error fails.
 set -eu
 fail() { printf '%s%s\n' "${GITHUB_ACTIONS:+::error::}" "upgrade-smoke: $*" >&2; exit 1; }
@@ -40,6 +41,17 @@ if [ "$1" = --find ]; then
 fi
 list="$(jq -r '.repos[] | "\(.package) \(.repo)"' "$1")"
 printf '%s\n' "$list" | while read -r tool repo; do
+    rc=0
+    version="$("$2" -c 'import sys; from importlib.metadata import PackageNotFoundError, version
+try:
+    print(version(sys.argv[1]))
+except PackageNotFoundError:
+    sys.exit(3)' "$tool")" || rc=$?
+    if [ "$rc" = 3 ]; then
+        printf '%s\n' "${GITHUB_ACTIONS:+::notice::}upgrade-smoke: skipping $tool, the installed release does not have it" >&2
+        continue
+    fi
+    [ "$rc" = 0 ] || fail "could not read the installed version of $tool"
     tag="$(printf '%s' "$LATEST" | jq -r --arg tool "$tool" '.[$tool]')"
     if [ "$tag" = null ]; then
         rc=0
@@ -50,7 +62,6 @@ printf '%s\n' "$list" | while read -r tool repo; do
         fi
         [ "$rc" = 0 ] || fail "could not read the latest release of $OWNER/$repo for $tool"
     fi
-    version="$("$2" -c 'import sys; from importlib.metadata import version; print(version(sys.argv[1]))' "$tool")"
     if [ "v$version" != "$tag" ]; then
         tag="$(latest "$repo")" || fail "could not read the latest release of $OWNER/$repo for $tool, installed at $version"
     fi

@@ -12,7 +12,7 @@ function run({ installed, before, now, registry: text, args, limited = 0, limitE
   const registry = path.join(dir, 'repos.json');
   fs.writeFileSync(registry, text ?? JSON.stringify({ repos: Object.keys(installed).map((name) => ({ package: name, repo: `${name}-repo` })) }));
   const python = path.join(dir, 'python');
-  fs.writeFileSync(python, `#!/bin/sh\njq -r --arg tool "$3" '.[$tool]' <<'EOF'\n${JSON.stringify(installed)}\nEOF\n`);
+  fs.writeFileSync(python, `#!/bin/sh\njq -er --arg tool "$3" '.[$tool] | select(. != null)' <<'EOF'\n${JSON.stringify(installed)}\nEOF\n[ $? = 0 ] || { [ "$3" = broken ] && exit 1; exit 3; }\n`);
   const calls = path.join(dir, 'calls');
   fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\necho >> '${calls}'\ncase "$4" in ${noRelease.map((name) => `owner/${name}`).join('|') || 'none'}) echo 'release not found' >&2; exit 1;; esac\nif [ "$(wc -l < '${calls}')" -le ${limited} ]; then echo '${limitError}' >&2; exit 1; fi\njq -er --arg repo "$4" '.[$repo] | select(. != null)' <<'EOF'\n${JSON.stringify(now)}\nEOF\n`);
   fs.chmodSync(python, 0o755);
@@ -86,4 +86,17 @@ test('skips the version check of a tool with no release yet', () => {
   assert.match(stdout, /tool: installed 1\.0\.0, latest release v1\.0\.0/);
   assert.doesNotMatch(stdout, /fresh/);
   assert.match(stderr, /skipping fresh/);
+});
+
+test('skips a tool the installed release does not have', () => {
+  const { status, stdout, stderr } = run({ installed: { tool: '1.0.0' }, before: { tool: 'v1.0.0', lib: 'v2.0.0' }, now: { 'owner/tool-repo': 'v1.0.0' }, registry: JSON.stringify({ repos: [{ package: 'tool', repo: 'tool-repo' }, { package: 'lib', repo: 'lib-repo' }] }) });
+  assert.strictEqual(status, 0);
+  assert.match(stdout, /tool: installed 1\.0\.0/);
+  assert.match(stderr, /skipping lib, the installed release does not have it/);
+});
+
+test('fails when the installed version cannot be read', () => {
+  const { status, stderr } = run({ installed: { tool: '1.0.0' }, before: { tool: 'v1.0.0', broken: 'v1.0.0' }, now: {}, registry: JSON.stringify({ repos: [{ package: 'broken', repo: 'broken-repo' }] }) });
+  assert.notStrictEqual(status, 0);
+  assert.match(stderr, /could not read the installed version of broken/);
 });
