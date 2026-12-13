@@ -177,6 +177,13 @@ test('the Renovate preset skips every file the sync writes, and this repo update
   assert.deepStrictEqual(JSON.parse(read('renovate.json')).packageRules.find((rule) => rule.enabled === true).matchFileNames, ['**']);
 });
 
+test('the Renovate preset scopes the pi extension rules to the prompts repo', () => {
+  const { packageRules } = JSON.parse(read('default.json'));
+  const pi = packageRules.filter((rule) => rule.groupSlug === 'pi-extensions' || rule.minimumReleaseAge);
+  assert.ok(pi.length > 0);
+  for (const rule of pi) assert.deepStrictEqual(rule.matchRepositories, ['fayers-ai/prompts']);
+});
+
 test('hide-outdated-copilot-reviews.yml names the Copilot reviewer without a download', () => {
   const hide = read('.github', 'workflows', 'hide-outdated-copilot-reviews.yml');
   assert.match(hide, new RegExp(`^ {10}AUTHOR: ${constants.COPILOT_REVIEWER.replace(/[[\]]/g, '\\$&')}$`, 'm'));

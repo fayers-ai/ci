@@ -17,6 +17,7 @@ on:
       - .node-version
       - .github/workflows/pr-event.yml
       - templates/release-please-config.json
+      - templates/renovate.json
       - templates/paths/tool_paths.py
       - templates/paths/names.py
       - templates/paths/tests/test_shared_tool_paths.py

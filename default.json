@@ -15,6 +15,18 @@
   "lockFileMaintenance": {
     "enabled": true
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)pi/settings\\.json$/"
+      ],
+      "matchStrings": [
+        "\"npm:(?<depName>(?:@[^\"@/]+/)?[^\"@/]+)@(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "npm"
+    }
+  ],
   "packageRules": [
     {
       "matchManagers": [
@@ -37,6 +49,44 @@
       ]
     },
     {
+      "matchPackageNames": [
+        "*"
+      ],
+      "addLabels": [
+        "review:agent"
+      ]
+    },
+    {
+      "matchRepositories": [
+        "fayers-ai/prompts"
+      ],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "matchRepositories": [
+        "fayers-ai/prompts"
+      ],
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "groupName": "pi extensions",
+      "groupSlug": "pi-extensions",
+      "separateMajorMinor": false
+    },
+    {
+      "matchRepositories": [
+        "fayers-ai/prompts"
+      ],
+      "matchPackageNames": [
+        "@earendil-works/pi-ai",
+        "@earendil-works/pi-coding-agent",
+        "@earendil-works/pi-tui"
+      ],
+      "groupName": "pi extensions",
+      "groupSlug": "pi-extensions",
+      "separateMajorMinor": false
+    },
+    {
       "matchFileNames": [
         ".github/AGENTS.shared.md",
         ".github/PULL_REQUEST_TEMPLATE.md",
@@ -56,6 +106,7 @@
         ".github/workflows/size-comment.yml",
         ".node-version",
         "release-please-config.json",
+        "renovate.json",
         "src/cline_hooks/state/names.py",
         "src/cline_hooks/state/repos.json",
         "src/cline_hooks/state/tool_paths.py",
