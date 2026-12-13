@@ -36,6 +36,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 - `.node-version` sets the Node version of CI and the upgrade smoke job. `sync-shared-files.yml` copies it to each repo. The shared Renovate preset `default.json` skips every file the sync writes, `.node-version` included, and `ci-workflow.test.js` checks the list. Only this repo's `renovate.json` updates them, in the canonical copies.
 - The upgrade smoke and prompt checks workflows read `repos.json` and `.node-version` at their own workflow commit.
 - This repo's `renovate.json` keeps the shared preset's automerge. One regex manager in it updates the Renovate version pin in `renovate-config.yml`, which runs only on a change to the Renovate config. Another updates the biome version in the `$schema` URL of `biome.json`.
+- To add a repo, add its entry to `.github/repos.json`, run `.github/scripts/repo-settings.js --write` and commit the file, then link the repo to org project 1 with the GraphQL mutation `linkProjectV2ToRepository`. An unlinked repo's items never reach the project.
 
 ## Repo settings
 
