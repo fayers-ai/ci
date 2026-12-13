@@ -264,3 +264,30 @@ test('pr-automation checks out the shared repo for the PR template check', () =>
   assert.match(action, /repository: \$\{\{ github\.repository_owner \}\}\/\.github\n\s+token: \$\{\{ inputs\.github-token \}\}\n\s+path: \.shared-files\n/);
   assert.match(action, /SHARED_ROOT: \$\{\{ github\.workspace \}\}\/\.shared-files/);
 });
+
+const mainOnly = "save-cache: ${{ github.ref == 'refs/heads/main' }}";
+
+test('every setup-uv call saves its cache only on main', () => {
+  const files = [
+    ['.github', 'actions', 'setup', 'action.yml'],
+    ['.github', 'actions', 'prompt-check', 'action.yml'],
+    ['.github', 'actions', 'repo-refs', 'action.yml'],
+    ['.github', 'workflows', 'upgrade-smoke.yml'],
+  ];
+  for (const file of files) {
+    const text = read(...file);
+    const uses = text.match(/uses: astral-sh\/setup-uv@/g).length;
+    assert.equal(text.split(mainOnly).length - 1, uses, file.join('/'));
+  }
+});
+
+test('setup caches the pnpm store explicitly and saves it only on main', () => {
+  const setup = read('.github', 'actions', 'setup', 'action.yml');
+  assert.doesNotMatch(setup, /^\s+cache:/m);
+  assert.match(setup, /prune-cache: true/);
+  assert.match(setup, /uses: actions\/cache\/restore@v\d+/);
+  assert.match(setup, /pnpm-store-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('pnpm-lock\.yaml'\) \}\}/);
+  const save = setup.slice(setup.indexOf('uses: actions/cache/save@'));
+  assert.match(save, /^uses: actions\/cache\/save@v\d+/);
+  assert.match(setup.slice(setup.lastIndexOf('- if:', setup.indexOf('uses: actions/cache/save@'))), /github\.ref == 'refs\/heads\/main'/);
+});

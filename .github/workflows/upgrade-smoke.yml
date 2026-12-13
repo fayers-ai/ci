@@ -67,6 +67,8 @@ jobs:
 
       - if: runner.os != 'macOS' || inputs.macos-test == ''
         uses: astral-sh/setup-uv@v10.4.2
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - if: runner.os != 'macOS' || inputs.macos-test == ''
         uses: fayers-ai/ci/.github/actions/setup-just@main
       - uses: actions/setup-node@v7

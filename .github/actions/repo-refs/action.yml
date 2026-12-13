@@ -26,6 +26,8 @@ runs:
         REPO: ${{ github.event.repository.name }}
     - if: steps.paths.outputs.dir != ''
       uses: astral-sh/setup-uv@v10.4.2
+      with:
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
     - name: Check uv.lock is up to date
       if: steps.paths.outputs.dir != ''
       shell: bash
