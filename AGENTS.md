@@ -135,3 +135,10 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
   - llm-prompts: `llm-prompts update`.
   - mcp-memory: "Restart the memory server".
   - cline-hooks: "Check the cline-hooks hooks still run", or the cline-hooks `upgrade-smoke` recipe in the cline-hooks job.
+
+## Name check
+
+- `.github/scripts/name-check/name_check.py` uses only the standard library. Its tests run under `node --test` and call it with `python3`, and give names with `--names` in place of entry points.
+- Names come from the entry point group (`--group`, default `fai.definitions`) of the installed packages. Each entry point loads a `Definition` subclass of fai-core and its `name` is the name. Enum members come from the Enum classes of `--enum-module` (default `fai_core.capability`). A load failure is reported and fails the check.
+- `--base-allowlist` takes the base branch's allowlist, which the workflow reads with `git show`. `--update` only lowers counts unless `--force-raise` is given.
+- Unknown enum members always fail. Only the hardcoded name count is allowlisted.

@@ -1,0 +1,68 @@
+name: Name check
+
+on:
+  workflow_call:
+    inputs:
+      allowlist:
+        description: Path of the allowlist in the caller, with the allowed count per file.
+        type: string
+        default: .github/name-check-allowlist.json
+      group:
+        description: Entry point group of the definitions.
+        type: string
+        default: fai.definitions
+      suffixes:
+        description: Comma-separated suffixes of the template files to check.
+        type: string
+        default: .md,.j2,.jinja,.jinja2
+      enum-module:
+        description: Module whose Enum classes give the allowed members.
+        type: string
+        default: fai_core.capability
+
+jobs:
+  name-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: caller
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: workflow
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Read the allowlist of the base branch
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        working-directory: caller
+        run: |
+          base="${BASE_REF#refs/heads/}"
+          git fetch --no-tags --depth=1 origin "$base"
+          if git cat-file -e "origin/$base:$ALLOWLIST" 2>/dev/null; then
+            git show "origin/$base:$ALLOWLIST" > "$RUNNER_TEMP/base-allowlist.json"
+          else
+            # No allowlist on the base yet: the PR that adds the first one may.
+            echo '{}' > "$RUNNER_TEMP/base-allowlist.json"
+          fi
+        env:
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
+          ALLOWLIST: ${{ inputs.allowlist }}
+      - name: Check the names
+        working-directory: caller
+        run: |
+          args=()
+          if [ -f "$RUNNER_TEMP/base-allowlist.json" ]; then
+            args+=(--base-allowlist "$RUNNER_TEMP/base-allowlist.json")
+          fi
+          uv run python "$GITHUB_WORKSPACE/workflow/.github/scripts/name-check/name_check.py" \
+            --group "$GROUP" --enum-module "$ENUM_MODULE" --suffixes "$SUFFIXES" --allowlist "$ALLOWLIST" "${args[@]}"
+        env:
+          GROUP: ${{ inputs.group }}
+          ENUM_MODULE: ${{ inputs.enum-module }}
+          SUFFIXES: ${{ inputs.suffixes }}
+          ALLOWLIST: ${{ inputs.allowlist }}

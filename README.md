@@ -66,6 +66,7 @@ Rules for agents that change this repo are in `AGENTS.md`.
 ## Repo refs
 
 - The `repo-refs` action, and `repo-refs.yml` with `workflow_call`, fail a PR that refers to a repo in `.github/repos.json` by an old owner or name. The sync rewrites each caller's refs when `.github/repos.json` changes.
+- `name-check.yml` with `workflow_call` fails a PR that hardcodes a definition name from fai-core, found through entry points with overlays, in a Python string or an `AGENT` comparison in a template (`.md`, `.j2`, `.jinja`, `.jinja2` by default), or that uses an unknown enum member. Names come from `fai_core.discovery.discover()` when fai-core is installed. Each file's count is held in the caller's `.github/name-check-allowlist.json`. A higher count fails, and so does a lower one until the allowlist is lowered. A PR also fails when its allowlist raises a count above the base branch's. Run `name_check.py` from this repo locally, with `--update` to lower the allowlist and `--force-raise` only to create the first one. A PR may add the first allowlist, since the base has none to compare with. The prompts, hooks, memory and core repos call the workflow in follow-up PRs in those repos.
 
 ## Upgrade smoke
 
