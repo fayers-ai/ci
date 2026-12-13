@@ -44,9 +44,6 @@ jobs:
           git fetch --no-tags --depth=1 origin "$base"
           if git cat-file -e "origin/$base:$ALLOWLIST" 2>/dev/null; then
             git show "origin/$base:$ALLOWLIST" > "$RUNNER_TEMP/base-allowlist.json"
-          else
-            # No allowlist on the base yet: the PR that adds the first one may.
-            echo '{}' > "$RUNNER_TEMP/base-allowlist.json"
           fi
         env:
           BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}

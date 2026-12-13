@@ -147,6 +147,12 @@ test('--base-allowlist fails when a count is raised or added', () => {
   }
 });
 
+test('--base-allowlist skips the raise check when the base file is missing', () => {
+  const root = tempDir('name-check-base-');
+  const r = run({ 'a.py': 'x = "pi"\n' }, { allowlist: { 'a.py': 1 }, args: ['--base-allowlist', path.join(root, 'none.json')] });
+  assert.equal(r.code, 0, r.out);
+});
+
 test('--base-allowlist passes when counts stay or fall', () => {
   const root = tempDir('name-check-base-');
   fs.writeFileSync(path.join(root, 'base.json'), JSON.stringify({ 'a.py': 2, 'b.py': 1 }));
