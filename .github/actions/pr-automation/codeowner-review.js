@@ -1,5 +1,6 @@
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('./sync-project-status.js');
 const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver, isOwnerPr, copilotApprovedOwnerPr, localReviewed } = require('./copilot-review.js');
+const { adrTierLabels } = require('./adr/tier.js');
 const { syncLabel, labelledByBot, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
@@ -219,6 +220,8 @@ async function ownerTierLabels({ github, context, core, pr, reviews }) {
   const names = (pr.labels ?? []).map(({ name }) => name);
   const target = { ...context.repo, issue_number: pr.number };
   const [agent, maintainers] = [TIERS['review:agent'].label, TIERS['review:maintainers'].label];
+  const adr = await adrTierLabels({ github, context, core, pr, names });
+  if (adr) return adr;
   if (!names.some((name) => Object.hasOwn(TIERS, name))) {
     if (!(await copilotApprovedOwnerPr({ github, context, pr }))) return names;
     await syncLabel({ github, core, target, names, label: agent, active: true });

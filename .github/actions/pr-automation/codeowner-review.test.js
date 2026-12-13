@@ -689,3 +689,17 @@ test('review:human passes only on the owner approval, not another collaborator o
   assert.deepEqual((await outcome({ ...base, reviews: [[OWNER, 'APPROVED']] }))[0], ['success']);
   assert.deepEqual((await outcome({ ...base, author: OWNER, comments: [[OWNER, 'approved', AFTER]], ...COPILOT_CHANGES }))[0], ['success']);
 });
+
+test('a PR that changes a file in a docs adr folder moves from review:agent to review:human', async () => {
+  for (const file of ['docs/adr/0001-x.md', 'docs/design/fai/adr/0002-y.md']) {
+    const f = tiered({ author: OWNER, files: [file], labels: ['review:agent'], copilotApproved: true });
+    await gate(f);
+    assert.deepEqual([f.calls.map(([, , state]) => state), f.labelCalls.filter(([call, arg]) => (call === 'addLabels' || call === 'removeLabel') && String(arg).startsWith('review:'))], [['pending'], [['addLabels', ['review:human']], ['removeLabel', 'review:agent']]], file);
+  }
+});
+
+test('a PR that changes no file in an adr folder keeps review:agent', async () => {
+  const f = tiered({ author: OWNER, files: ['docs/adr-notes.md', 'src/adr/x.js'], labels: ['review:agent'], copilotApproved: true });
+  await gate(f);
+  assert.deepEqual(f.labelCalls.filter(([call, arg]) => (call === 'addLabels' || call === 'removeLabel') && String(arg).startsWith('review:')), []);
+});
