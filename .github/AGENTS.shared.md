@@ -18,3 +18,7 @@ This file is a copy from [fayers-ai/ci](https://github.com/fayers-ai/ci/blob/mai
 
 - The files under `.github/instructions/` are copies from fayers-ai/ci. Edit them there. A CI check fails when a copy differs.
 - Run the local `pr-review` loop before a PR is ready, then add the `review:agent` label. Do not wait for a Copilot review.
+
+## UI
+
+- A user action in a UI gets immediate visible feedback, such as a pending state, a spinner or a changed control.
