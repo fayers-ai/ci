@@ -48,7 +48,7 @@ function clearsBlock(pr, failed) {
 
 async function labelConflicts({ github, removeClient = github, context, core, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const { payload, repo, ref } = context;
-  const headSha = payload.workflow_run?.head_sha;
+  const headSha = (payload.workflow_run ?? payload.check_run)?.head_sha;
   const prs = payload.pull_request
     ? [payload.pull_request]
     : (await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', base: ref.replace('refs/heads/', ''), per_page: 100 })).filter((pr) => (!headSha || pr.head.sha === headSha) && (context.eventName !== 'schedule' || pr.labels.some(({ name }) => name === CONFLICTS_LABEL.name)));

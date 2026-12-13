@@ -103,6 +103,12 @@ test('a finished CI run checks only the PR with that head commit', async () => {
   assert.deepEqual(await run(options), added);
 });
 
+test('a failed check run checks only the PR with that head commit', async () => {
+  const open = [3, 7].map((number) => ({ number, head: { sha: `sha${number}` }, base: { ref: 'main' } }));
+  const options = { mergeable: 'MERGEABLE', rules: required, runs: [{ name: 'test', conclusion: 'failure' }], open, payload: { check_run: { head_sha: 'sha7' } } };
+  assert.deepEqual(await run(options), added);
+});
+
 test('a scheduled run rechecks only the open PRs labelled with merge conflicts', async () => {
   const open = [{ number: 3, head: { sha: 'a' }, base: { ref: 'main' }, labels: [{ name: 'blocked:conflicts' }] }, { number: 4, head: { sha: 'b' }, base: { ref: 'main' }, labels: [] }];
   const changes = await run({ mergeable: ['MERGEABLE', 'MERGEABLE'], labels: ['blocked:conflicts'], open, payload: {}, eventName: 'schedule' });

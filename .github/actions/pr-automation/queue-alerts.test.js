@@ -212,7 +212,7 @@ test('a retry turns auto-merge on only for the dequeued head, and raises no aler
 test('every run for one PR waits in one queue, so dequeue runs never overlap', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', 'workflows', 'pr-automation.yml'), 'utf8');
   const job = workflow.split('\n  automate:\n')[1].split('\n    steps:\n')[0];
-  assert.match(job, /\n    concurrency:\n      group: pr-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| needs\.fork-pr\.outputs\.number \|\| github\.event\.pull_request\.number \|\| github\.event\.issue\.number \|\| github\.run_id \}\}\n      queue: max\n/);
+  assert.match(job, /\n    concurrency:\n      group: pr-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.event\.check_run\.pull_requests\[0\]\.number \|\| needs\.fork-pr\.outputs\.number \|\| github\.event\.pull_request\.number \|\| github\.event\.issue\.number \|\| github\.run_id \}\}\n      queue: max\n/);
   assert.doesNotMatch(job, /cancel-in-progress/);
   const fork = workflow.split('\n  fork-pr:\n')[1].split('\n  automate:\n')[0];
   assert.match(fork, /gh api "repos\/\$HEAD_REPO\/commits\/\$HEAD_SHA\/pulls"/);
