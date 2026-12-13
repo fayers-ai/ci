@@ -23,7 +23,10 @@ const RULESET = {
 
 const SETTINGS_RESPONSE = { ...Object.fromEntries(SETTINGS.map((key) => [key, false])), allow_auto_merge: true, default_branch: 'main', node_id: 'R_x', id: 1 };
 
-const fakeApi = (rules = RULESET.rules, { list = [{ id: 7, name: 'main' }], settings = SETTINGS_RESPONSE } = {}) => async (route) => {
+const LABELS = [{ name: 'bug', color: 'D73A4A', description: "Something isn't working" }, { name: 'plain', color: 'ededed', description: null }];
+
+const fakeApi = (rules = RULESET.rules, { list = [{ id: 7, name: 'main' }], settings = SETTINGS_RESPONSE, labels = LABELS } = {}) => async (route) => {
+  if (route.includes('/labels?')) return new URL(route, 'http://x').searchParams.get('page') === '1' ? labels : [];
   if (route.endsWith('/rulesets?includes_parents=false&per_page=100')) return list;
   if (route.endsWith('/rulesets/7')) return { ...RULESET, rules };
   return settings;
@@ -33,6 +36,7 @@ const NAMES = ['ci', 'tool'];
 const DEFAULT = {
   settings: pickSettings(SETTINGS_RESPONSE),
   rulesets: { main: { target: 'branch', enforcement: 'active', conditions: RULESET.conditions, rules: RULESET.rules } },
+  labels: { bug: { color: 'd73a4a', description: "Something isn't working" }, plain: { color: 'ededed', description: '' } },
 };
 
 function pickSettings(response) {
@@ -151,4 +155,43 @@ test('run needs exactly one of --check, --write and --apply', async () => {
   for (const argv of [[], ['--check', '--write'], ['--apply', '--check']]) {
     await assert.rejects(run(argv, fakeApi(), seed(), REGISTRY), /usage: repo-settings\.js --check \| --write \| --apply/);
   }
+});
+
+test('snapshot lowercases label colours, reads every page and turns a null description into an empty one', async () => {
+  const many = Array.from({ length: 101 }, (_, i) => ({ name: `l${i}`, color: 'ABCDEF', description: null }));
+  const live = await snapshot('acme', ['tool'], fakeApi(RULESET.rules, { labels: many }));
+  assert.strictEqual(Object.keys(live.tool.labels).length, 101);
+  assert.deepStrictEqual(live.tool.labels.l100, { color: 'abcdef', description: '' });
+});
+
+test('run --check reports a missing label and a label whose colour or description differs', async () => {
+  const file = seed({ tool: { labels: { gone: { color: '000000', description: 'x' } } } });
+  const labels = [{ name: 'bug', color: 'ffffff', description: 'other' }, LABELS[1]];
+  await assert.rejects(
+    run(['--check'], fakeApi(RULESET.rules, { labels }), file, REGISTRY),
+    (error) => /tool\.labels\.bug\.color: want "d73a4a", got "ffffff"/.test(error.message) && /tool\.labels\.bug\.description: want .*got "other"/.test(error.message) && /tool\.labels\.gone: want .*got missing/.test(error.message),
+  );
+});
+
+test('run --check ignores a live label the file does not name', async () => {
+  await run(['--check'], fakeApi(RULESET.rules, { labels: [...LABELS, { name: 'extra', color: '111111', description: '' }] }), seed(), REGISTRY);
+});
+
+test('run --apply creates a missing label, updates a differing one and deletes none', async () => {
+  const file = seed({ tool: { labels: { gone: { color: '000000', description: 'x' } } } });
+  const labels = [{ name: 'bug', color: 'ffffff', description: 'other' }, LABELS[1], { name: 'extra', color: '111111', description: '' }];
+  const { api, writes } = recordingApi(fakeApi(RULESET.rules, { labels }));
+  await run(['--apply'], api, file, REGISTRY);
+  const own = writes.filter(({ route }) => route.includes('/tool/labels'));
+  assert.deepStrictEqual(own.map(({ method, route }) => `${method} ${route}`), ['PATCH repos/acme/tool/labels/bug', 'POST repos/acme/tool/labels']);
+  assert.deepStrictEqual(own[0].body, { color: 'd73a4a', description: "Something isn't working" });
+  assert.deepStrictEqual(own[1].body, { name: 'gone', color: '000000', description: 'x' });
+});
+
+test('run --write records labels that the default lacks as the repo override', async () => {
+  const file = seed();
+  const extra = { name: 'extra', color: '111111', description: 'e' };
+  await run(['--write'], fakeApi(RULESET.rules, { labels: [...LABELS, extra] }), file, REGISTRY);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepStrictEqual(saved.repos.tool.labels, { extra: { color: '111111', description: 'e' } });
 });

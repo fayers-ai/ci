@@ -20,6 +20,7 @@ const SETTINGS = [
   'default_branch',
 ];
 const RULESET = ['target', 'enforcement', 'conditions', 'rules'];
+const LABELS_PER_PAGE = 100;
 const FILE = path.join(__dirname, '..', 'repo-settings.json');
 const REGISTRY = path.join(__dirname, '..', 'repos.json');
 
@@ -81,9 +82,22 @@ function overrides(base, want) {
   return JSON.stringify(base) === JSON.stringify(want) ? undefined : want;
 }
 
-const wanted = (file, name) => normalise(merge(file.default, file.repos[name] ?? {}));
+// Labels the file does not name are left alone, so a check ignores them.
+const onlyNamed = (want = {}, live) => Object.fromEntries(Object.entries(live).filter(([name]) => name in want));
+
+const wanted = (file, name) => normalise({ labels: {}, ...merge(file.default, file.repos[name] ?? {}) });
 
 const repoNames = (registry, file) => [...new Set([...registry.repos.map(({ repo }) => repo), registry.ci, ...Object.keys(file.repos)])];
+
+async function readLabels(route, api) {
+  const labels = {};
+  for (let page = 1, got = LABELS_PER_PAGE; got === LABELS_PER_PAGE; page++) {
+    const list = await api(`${route}/labels?per_page=${LABELS_PER_PAGE}&page=${page}`);
+    got = list.length;
+    for (const { name, color, description } of list) labels[name] = { color: color.toLowerCase(), description: description ?? '' };
+  }
+  return labels;
+}
 
 async function snapshot(owner, names, api) {
   const repos = {};
@@ -94,31 +108,46 @@ async function snapshot(owner, names, api) {
       if (name in rulesets) throw new Error(`${repo} has more than one ruleset named ${name}`);
       rulesets[name] = pick(await api(`${route}/rulesets/${id}`), RULESET);
     }
+    const labels = await readLabels(route, api);
     const settings = await api(route);
     const missing = SETTINGS.filter((key) => !(key in settings));
     if (missing.length) throw new Error(`${repo} settings lack ${missing.join(', ')}`);
-    repos[repo] = { settings: pick(settings, SETTINGS), rulesets };
+    repos[repo] = { settings: pick(settings, SETTINGS), rulesets, labels };
   }
   return normalise(repos);
 }
 
-// Changes each drifted setting and ruleset. Rulesets that the file does not name are left alone, and a ruleset update sends back its bypass actors.
+// Creates each missing label and updates each differing one. Never deletes.
+async function applyLabels(route, want, live, api) {
+  for (const [name, label] of Object.entries(want)) {
+    if (!live[name]) await api(`${route}/labels`, { method: 'POST', body: { name, ...label } });
+    else if (diff(label, live[name]).length) await api(`${route}/labels/${encodeURIComponent(name)}`, { method: 'PATCH', body: label });
+  }
+}
+
+// Creates each missing ruleset and updates each differing one, sending back its bypass actors.
+async function applyRulesets(route, want, live, api) {
+  const ids = Object.fromEntries((await api(`${route}/rulesets?includes_parents=false&per_page=100`)).map(({ id, name }) => [name, id]));
+  for (const [name, ruleset] of Object.entries(want)) {
+    if (!diff(ruleset, live[name]).length) continue;
+    if (!(name in ids)) {
+      await api(`${route}/rulesets`, { method: 'POST', body: { name, ...ruleset } });
+      continue;
+    }
+    const { bypass_actors } = await api(`${route}/rulesets/${ids[name]}`);
+    await api(`${route}/rulesets/${ids[name]}`, { method: 'PUT', body: { name, ...ruleset, ...(bypass_actors && { bypass_actors }) } });
+  }
+}
+
+// Changes each drifted setting, ruleset and label. Rulesets and labels that the file does not name are left alone, and a ruleset update sends back its bypass actors.
 async function apply(owner, names, file, live, api) {
   for (const repo of names) {
     const route = `repos/${owner}/${repo}`;
     const want = wanted(file, repo);
     const settings = Object.fromEntries(SETTINGS.filter((key) => JSON.stringify(want.settings[key]) !== JSON.stringify(live[repo].settings[key])).map((key) => [key, want.settings[key]]));
     if (Object.keys(settings).length) await api(route, { method: 'PATCH', body: settings });
-    const ids = Object.fromEntries((await api(`${route}/rulesets?includes_parents=false&per_page=100`)).map(({ id, name }) => [name, id]));
-    for (const [name, ruleset] of Object.entries(want.rulesets)) {
-      if (!diff(ruleset, live[repo].rulesets[name]).length) continue;
-      if (!(name in ids)) {
-        await api(`${route}/rulesets`, { method: 'POST', body: { name, ...ruleset } });
-        continue;
-      }
-      const { bypass_actors } = await api(`${route}/rulesets/${ids[name]}`);
-      await api(`${route}/rulesets/${ids[name]}`, { method: 'PUT', body: { name, ...ruleset, ...(bypass_actors && { bypass_actors }) } });
-    }
+    await applyLabels(route, want.labels ?? {}, live[repo].labels, api);
+    await applyRulesets(route, want.rulesets, live[repo].rulesets, api);
   }
 }
 
@@ -142,7 +171,7 @@ async function run(argv, api = gh, file = FILE, registry = JSON.parse(fs.readFil
   }
   if (values.apply) await apply(registry.owner, names, saved, live, api);
   if (values.check) {
-    const problems = names.flatMap((name) => diff(wanted(saved, name), live[name], [name]));
+    const problems = names.flatMap((name) => diff(wanted(saved, name), { ...live[name], labels: onlyNamed(wanted(saved, name).labels, live[name].labels) }, [name]));
     if (problems.length) {
       throw new Error(problems.map(({ path: where, want, got }) => `${where}: want ${show(want)}, got ${show(got)}`).join('\n'));
     }

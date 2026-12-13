@@ -91,6 +91,176 @@
       "squash_merge_commit_message": "BLANK",
       "squash_merge_commit_title": "PR_TITLE",
       "web_commit_signoff_required": false
+    },
+    "labels": {
+      "accessibility": {
+        "color": "f143ab",
+        "description": "Barrier affecting people with disabilities"
+      },
+      "agents": {
+        "color": "e99695",
+        "description": "Changes under prompts/**/agents"
+      },
+      "auto-rebase": {
+        "color": "0e8a16",
+        "description": "Rebased automatically when the base branch moves"
+      },
+      "auto-rebase-active": {
+        "color": "0e8a16",
+        "description": "The next PR selected for merging on its base branch"
+      },
+      "autorelease: pending": {
+        "color": "ededed",
+        "description": ""
+      },
+      "autorelease: tagged": {
+        "color": "ededed",
+        "description": ""
+      },
+      "blocked": {
+        "color": "d73a4a",
+        "description": "Failed dependency check or changes requested"
+      },
+      "blocked:changes-requested": {
+        "color": "d73a4a",
+        "description": "A reviewer requested changes"
+      },
+      "blocked:checks": {
+        "color": "d73a4a",
+        "description": "A required check failed"
+      },
+      "blocked:conflicts": {
+        "color": "d73a4a",
+        "description": "Merge conflicts with the base branch"
+      },
+      "blocked:dependencies": {
+        "color": "d73a4a",
+        "description": "Open dependencies"
+      },
+      "breaking": {
+        "color": "b60205",
+        "description": "User-visible breaking change"
+      },
+      "bug": {
+        "color": "d73a4a",
+        "description": "Something isn't working"
+      },
+      "chore": {
+        "color": "fef2c0",
+        "description": "Maintenance with no user-visible behavior change"
+      },
+      "ci": {
+        "color": "bfd4f2",
+        "description": "Continuous integration and workflow changes"
+      },
+      "dependency-dashboard": {
+        "color": "c5def5",
+        "description": "Renovate dependency dashboard"
+      },
+      "design": {
+        "color": "5319e7",
+        "description": "Needs a design pass before implementation"
+      },
+      "documentation": {
+        "color": "0075ca",
+        "description": "Improvements or additions to documentation"
+      },
+      "duplicate": {
+        "color": "cfd3d7",
+        "description": "This issue or pull request already exists"
+      },
+      "enhancement": {
+        "color": "a2eeef",
+        "description": "New feature or request"
+      },
+      "good first issue": {
+        "color": "7057ff",
+        "description": "Good for newcomers"
+      },
+      "help wanted": {
+        "color": "008672",
+        "description": "Extra attention is needed"
+      },
+      "idea": {
+        "color": "fbca04",
+        "description": "A pure idea, not researched yet"
+      },
+      "invalid": {
+        "color": "e4e669",
+        "description": "This doesn't seem right"
+      },
+      "min-reviews:1": {
+        "color": "0e8a16",
+        "description": "Listed required reviewers: at least 1 approval"
+      },
+      "min-reviews:2": {
+        "color": "0e8a16",
+        "description": "Listed required reviewers: at least 2 approvals"
+      },
+      "needs-review": {
+        "color": "d93f0b",
+        "description": "Renovate update that needs a review"
+      },
+      "pending:approval": {
+        "color": "fbca04",
+        "description": "Waiting for a required approval"
+      },
+      "question": {
+        "color": "d876e3",
+        "description": "Further information is requested"
+      },
+      "refactor": {
+        "color": "c5def5",
+        "description": "Code restructuring with no behavior change"
+      },
+      "review:agent": {
+        "color": "0e8a16",
+        "description": "Agent review only, no human approval"
+      },
+      "review:human": {
+        "color": "0e8a16",
+        "description": "Needs one human approval, which may be the owner on their own PR"
+      },
+      "review:maintainers": {
+        "color": "0e8a16",
+        "description": "Needs an approval from a maintainer other than the author"
+      },
+      "rules": {
+        "color": "1d76db",
+        "description": "Changes under prompts/**/rules"
+      },
+      "skills": {
+        "color": "0e8a16",
+        "description": "Changes under prompts/**/skills"
+      },
+      "slightly yappy": {
+        "color": "ededed",
+        "description": ""
+      },
+      "tests": {
+        "color": "c2e0c6",
+        "description": "Test-only changes"
+      },
+      "tooling": {
+        "color": "d4c5f9",
+        "description": "Non-prompt tool/CLI code changes"
+      },
+      "very yappy": {
+        "color": "ededed",
+        "description": ""
+      },
+      "wontfix": {
+        "color": "ffffff",
+        "description": "This will not be worked on"
+      },
+      "workflows": {
+        "color": "fbca04",
+        "description": "Changes under prompts/**/workflows"
+      },
+      "yappy": {
+        "color": "ededed",
+        "description": ""
+      }
     }
   },
   "repos": {
@@ -259,6 +429,16 @@
       },
       "settings": {
         "has_discussions": true
+      },
+      "labels": {
+        "size-increase-accepted": {
+          "color": "fbca04",
+          "description": "Accept a benchmark size increase in this PR"
+        },
+        "ranking-drop-accepted": {
+          "color": "d93f0b",
+          "description": "Accept a recall or success drop in the benchmark gate"
+        }
       }
     },
     "prompts": {
