@@ -12,6 +12,7 @@
   { "from": ".node-version" },
   { "from": ".github/workflows/pr-event.yml" },
   { "from": "templates/release-please-config.json", "to": "release-please-config.json", "replace": { "__REPO__": "{package}" } },
+  { "from": "templates/renovate.json", "to": "renovate.json" },
   { "from": "templates/paths/tool_paths.py", "to": "{paths-dir}/tool_paths.py" },
   { "from": "templates/paths/tests/test_shared_tool_paths.py", "to": "tests/test_shared_tool_paths.py", "replace": { "PATHS_PACKAGE": "{paths-package}" } },
   { "from": ".github/repos.json", "to": "{paths-dir}/repos.json" },
