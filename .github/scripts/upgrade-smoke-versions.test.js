@@ -7,14 +7,14 @@ const { tempDir } = require('./temp-dir.js');
 
 const script = path.join(__dirname, 'upgrade-smoke-versions.sh');
 
-function run({ installed, before, now, registry: text, args, limited = 0, limitError = 'HTTP 403: API rate limit exceeded for installation' }) {
+function run({ installed, before, now, registry: text, args, limited = 0, limitError = 'HTTP 403: API rate limit exceeded for installation', noRelease = [] }) {
   const dir = tempDir('upgrade-smoke-versions-');
   const registry = path.join(dir, 'repos.json');
   fs.writeFileSync(registry, text ?? JSON.stringify({ repos: Object.keys(installed).map((name) => ({ package: name, repo: `${name}-repo` })) }));
   const python = path.join(dir, 'python');
   fs.writeFileSync(python, `#!/bin/sh\njq -r --arg tool "$3" '.[$tool]' <<'EOF'\n${JSON.stringify(installed)}\nEOF\n`);
   const calls = path.join(dir, 'calls');
-  fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\necho >> '${calls}'\nif [ "$(wc -l < '${calls}')" -le ${limited} ]; then echo '${limitError}' >&2; exit 1; fi\njq -er --arg repo "$4" '.[$repo] | select(. != null)' <<'EOF'\n${JSON.stringify(now)}\nEOF\n`);
+  fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\necho >> '${calls}'\ncase "$4" in ${noRelease.map((name) => `owner/${name}`).join('|') || 'none'}) echo 'release not found' >&2; exit 1;; esac\nif [ "$(wc -l < '${calls}')" -le ${limited} ]; then echo '${limitError}' >&2; exit 1; fi\njq -er --arg repo "$4" '.[$repo] | select(. != null)' <<'EOF'\n${JSON.stringify(now)}\nEOF\n`);
   fs.chmodSync(python, 0o755);
   fs.chmodSync(path.join(dir, 'gh'), 0o755);
   const env = { ...process.env, GITHUB_ACTIONS: '', PATH: `${dir}:${process.env.PATH}`, OWNER: 'owner', LATEST: JSON.stringify(before), RETRY_DELAYS: '0 0' };
@@ -71,4 +71,19 @@ test('--find fails at once on an empty tag', () => {
   assert.notStrictEqual(status, 0);
   assert.match(stderr, /upgrade-smoke: could not read the latest release of owner\/tool-repo for tool/);
   assert.strictEqual(calls, 1);
+});
+
+test('--find skips a tool with no release yet, with a notice and no tag', () => {
+  const { status, stdout, stderr } = run({ installed: { tool: '1.0.0', fresh: '0.1.0' }, now: { 'owner/tool-repo': 'v1.0.0' }, noRelease: ['fresh-repo'], args: ['--find', 'REGISTRY'] });
+  assert.strictEqual(status, 0);
+  assert.strictEqual(stdout, 'tool=v1.0.0\n');
+  assert.match(stderr, /upgrade-smoke: skipping fresh, owner\/fresh-repo has no release yet/);
+});
+
+test('skips the version check of a tool with no release yet', () => {
+  const { status, stdout, stderr } = run({ installed: { tool: '1.0.0', fresh: '0.1.0' }, before: { tool: 'v1.0.0' }, now: { 'owner/tool-repo': 'v1.0.0' }, noRelease: ['fresh-repo'] });
+  assert.strictEqual(status, 0);
+  assert.match(stdout, /tool: installed 1\.0\.0, latest release v1\.0\.0/);
+  assert.doesNotMatch(stdout, /fresh/);
+  assert.match(stderr, /skipping fresh/);
 });
