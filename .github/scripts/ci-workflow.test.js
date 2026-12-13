@@ -3,6 +3,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
+process.env.SHARED_ROOT = require('./fixture/shared-root.js').sharedRootFixture();
+
 const ciWorkflow = fs.readFileSync(path.join(__dirname, '..', 'workflows', 'ci.yml'), 'utf8');
 
 test('ci.yml gives each pull request one group and each other run its own group', () => {
@@ -46,7 +48,8 @@ test('project automation and the size comment caller cancel a superseded workflo
 
 test('sync-shared-files.yml runs on a change to every file of the manifest', () => {
   const sync = read('.github', 'workflows', 'sync-shared-files.yml');
-  for (const { from } of JSON.parse(read('.github', 'shared-files.json'))) {
+  for (const { from, source = 'ci' } of JSON.parse(read('.github', 'shared-files.json'))) {
+    if (source !== 'ci') continue;
     assert.ok(sync.includes(`      - ${from}\n`), from);
   }
   assert.match(sync, /include: \$\{\{ fromJSON\(needs\.plan\.outputs\.repos\) \}\}/);

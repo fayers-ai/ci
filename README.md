@@ -11,7 +11,7 @@ Rules for agents that change this repo are in `AGENTS.md`.
 
 ## Renovate
 
-- The sync writes a stub `renovate.json` to each repo in `.github/repos.json`. It extends the shared preset `default.json` with `"extends": ["github>fayers-ai/ci"]`. Repo settings go in the preset.
+- The sync writes a stub `renovate.json` to each repo in `.github/repos.json`. It extends the shared preset `default.json` in [fayers-ai/.github](https://github.com/fayers-ai/.github) with `"extends": ["github>fayers-ai/ci"]`. Repo settings go in the preset.
 - The preset skips every file the sync writes, since `pr-template-check` fails a PR that changes one. Renovate updates them in this repo, and the sync copies them.
 
 ## Blocked PRs
