@@ -15,6 +15,7 @@ on:
       - .github/review.json
       - .github/scripts/upgrade-smoke-hooks.sh
       - .node-version
+      - templates/LICENSE
       - .github/workflows/pr-event.yml
       - templates/release-please-config.json
       - templates/renovate.json
