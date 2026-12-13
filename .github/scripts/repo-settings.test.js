@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const path = require('node:path');
-const { SETTINGS, diff, normalise, run, snapshot } = require('./repo-settings.js');
+const { SETTINGS, diff, merge, normalise, overrides, run, snapshot } = require('./repo-settings.js');
 const { tempDir } = require('./temp-dir.js');
 
 const RULESET = {
@@ -28,7 +29,33 @@ const fakeApi = (rules = RULESET.rules, { list = [{ id: 7, name: 'main' }], sett
   return settings;
 };
 
+const NAMES = ['ci', 'tool'];
+const DEFAULT = {
+  settings: pickSettings(SETTINGS_RESPONSE),
+  rulesets: { main: { target: 'branch', enforcement: 'active', conditions: RULESET.conditions, rules: RULESET.rules } },
+};
+
+function pickSettings(response) {
+  return Object.fromEntries(SETTINGS.map((key) => [key, response[key]]));
+}
+
+const seed = (repos = {}) => {
+  const file = path.join(tempDir('repo-settings-'), 'repo-settings.json');
+  fs.writeFileSync(file, JSON.stringify({ default: DEFAULT, repos }));
+  return file;
+};
+
 const REGISTRY = { owner: 'acme', ci: 'ci', repos: [{ repo: 'tool' }] };
+
+// Records every write and answers reads from a live state.
+const recordingApi = (live) => {
+  const writes = [];
+  const api = async (route, options) => {
+    if (options) return writes.push({ route, ...options });
+    return live(route);
+  };
+  return { api, writes };
+};
 
 test('normalise sorts object keys and array items at every depth', () => {
   assert.deepStrictEqual(
@@ -49,7 +76,7 @@ test('diff names the path of each changed, missing or extra value', () => {
 test('snapshot keeps the key settings and each ruleset by name, without ids, timestamps, source or bypass actors', async () => {
   const routes = [];
   const api = fakeApi();
-  const state = await snapshot(REGISTRY, (route) => routes.push(route) && api(route));
+  const state = await snapshot('acme', NAMES, (route) => routes.push(route) && api(route));
   assert.deepStrictEqual(Object.keys(state), ['ci', 'tool']);
   assert.ok(routes.every((route) => route.startsWith('repos/acme/')));
   const { settings, rulesets } = state.tool;
@@ -60,25 +87,68 @@ test('snapshot keeps the key settings and each ruleset by name, without ids, tim
   assert.deepStrictEqual(rulesets.main.rules, [{ type: 'deletion' }, { type: 'non_fast_forward' }]);
 });
 
-test('run --write saves the live state and --check passes on it, ignoring order, then fails on drift', async () => {
-  const file = path.join(tempDir('repo-settings-'), 'repo-settings.json');
-  await run(['--write'], fakeApi(), file);
-  await run(['--check'], fakeApi([...RULESET.rules].reverse()), file);
-  await assert.rejects(run(['--check'], fakeApi([{ type: 'deletion' }]), file), /rulesets\.main\.rules: want .*non_fast_forward.*, got \[\{"type":"deletion"\}\]/);
+test('merge overlays objects deeply, rules by type and replaces other arrays', () => {
+  const base = { a: { x: 1, y: 2 }, rules: [{ type: 'p', n: 1, k: 1 }, { type: 'q' }], list: [1, 2] };
+  const over = { a: { y: 3 }, rules: [{ type: 'p', n: 2 }, { type: 'q', $remove: true }, { type: 'r' }], list: [3] };
+  assert.deepStrictEqual(normalise(merge(base, over)), normalise({ a: { x: 1, y: 3 }, rules: [{ type: 'p', n: 2, k: 1 }, { type: 'r' }], list: [3] }));
+  assert.deepStrictEqual(merge(undefined, { type: 'p' }), { type: 'p' });
+});
+
+test('overrides holds only what differs and merges back to the wanted state', () => {
+  const base = { s: { a: 1, b: 2 }, rules: [{ type: 'p', n: 1 }, { type: 'q' }] };
+  const want = { s: { a: 1, b: 3 }, rules: [{ type: 'p', n: 1 }, { type: 'r' }] };
+  const over = overrides(base, want);
+  assert.deepStrictEqual(over, { s: { b: 3 }, rules: [{ type: 'q', $remove: true }, { type: 'r' }] });
+  assert.deepStrictEqual(normalise(merge(base, over)), normalise(want));
+});
+
+test('run --write saves each repo as an override of the default and --check passes on it, ignoring order, then fails on drift', async () => {
+  const file = seed();
+  await run(['--write'], fakeApi(), file, REGISTRY);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).repos, { ci: {}, tool: {} });
+  await run(['--check'], fakeApi([...RULESET.rules].reverse()), file, REGISTRY);
+  await assert.rejects(run(['--check'], fakeApi([{ type: 'deletion' }]), file, REGISTRY), /rulesets\.main\.rules: want .*non_fast_forward.*, got \[\{"type":"deletion"\}\]/);
+});
+
+test('run checks a repo that only the settings file lists', async () => {
+  const file = seed({ extra: {} });
+  const routes = [];
+  const api = fakeApi();
+  await run(['--check'], (route) => routes.push(route) && api(route), file, REGISTRY);
+  assert.ok(routes.some((route) => route === 'repos/acme/extra'));
+});
+
+test('run --apply changes only the drifted settings, updates a drifted ruleset with its bypass actors and creates a missing one', async () => {
+  const file = seed({ tool: { rulesets: { extra: { target: 'branch', enforcement: 'active', conditions: RULESET.conditions, rules: [{ type: 'deletion' }] } } } });
+  const live = fakeApi([{ type: 'deletion' }], { settings: { ...SETTINGS_RESPONSE, has_wiki: true } });
+  const { api, writes } = recordingApi(live);
+  await run(['--apply'], api, file, REGISTRY);
+  const own = writes.filter(({ route }) => route.includes('/tool'));
+  assert.deepStrictEqual(own.map(({ method, route }) => `${method} ${route}`), ['PATCH repos/acme/tool', 'POST repos/acme/tool/rulesets', 'PUT repos/acme/tool/rulesets/7']);
+  assert.deepStrictEqual(own[0].body, { has_wiki: false });
+  assert.deepStrictEqual(own[2].body.bypass_actors, [{ actor_id: 5 }]);
+  assert.deepStrictEqual(own[2].body.rules, [{ type: 'deletion' }, { type: 'non_fast_forward' }]);
+  assert.strictEqual(own[1].body.name, 'extra');
+});
+
+test('run --apply writes nothing when the live state matches', async () => {
+  const { api, writes } = recordingApi(fakeApi());
+  await run(['--apply'], api, seed(), REGISTRY);
+  assert.deepStrictEqual(writes, []);
 });
 
 test('snapshot fails on a repeated ruleset name', async () => {
   const api = fakeApi(RULESET.rules, { list: [{ id: 7, name: 'main' }, { id: 7, name: 'main' }] });
-  await assert.rejects(snapshot(REGISTRY, api), /tool has more than one ruleset named main/);
+  await assert.rejects(snapshot('acme', ['tool'], api), /tool has more than one ruleset named main/);
 });
 
 test('snapshot fails when the API omits a key setting', async () => {
   const { has_wiki: _, ...settings } = SETTINGS_RESPONSE;
-  await assert.rejects(snapshot(REGISTRY, fakeApi(RULESET.rules, { settings })), /tool settings lack has_wiki/);
+  await assert.rejects(snapshot('acme', ['tool'], fakeApi(RULESET.rules, { settings })), /tool settings lack has_wiki/);
 });
 
-test('run needs exactly one of --check and --write', async () => {
-  for (const argv of [[], ['--check', '--write']]) {
-    await assert.rejects(run(argv, fakeApi()), /usage: repo-settings\.js --check \| --write/);
+test('run needs exactly one of --check, --write and --apply', async () => {
+  for (const argv of [[], ['--check', '--write'], ['--apply', '--check']]) {
+    await assert.rejects(run(argv, fakeApi(), seed(), REGISTRY), /usage: repo-settings\.js --check \| --write \| --apply/);
   }
 });

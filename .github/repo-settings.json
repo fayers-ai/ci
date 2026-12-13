@@ -1,5 +1,5 @@
 {
-  "ci": {
+  "default": {
     "rulesets": {
       "main": {
         "conditions": {
@@ -93,479 +93,258 @@
       "web_commit_signoff_required": false
     }
   },
-  "core": {
-    "rulesets": {
-      "main": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "~DEFAULT_BRANCH"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "parameters": {
-              "allowed_merge_methods": [
-                "squash"
-              ],
-              "dismiss_stale_reviews_on_push": false,
-              "dismissal_restriction": {
-                "allowed_actors": [],
-                "enabled": false
-              },
-              "require_code_owner_review": false,
-              "require_extra_approval_for_unattributed_changes": true,
-              "require_last_push_approval": false,
-              "required_approving_review_count": 0,
-              "required_review_thread_resolution": true,
-              "required_reviewers": []
-            },
-            "type": "pull_request"
-          },
-          {
-            "parameters": {
-              "check_response_timeout_minutes": 60,
-              "grouping_strategy": "ALLGREEN",
-              "max_entries_to_build": 2,
-              "max_entries_to_merge": 5,
-              "merge_method": "SQUASH",
-              "min_entries_to_merge": 1,
-              "min_entries_to_merge_wait_minutes": 0
-            },
-            "type": "merge_queue"
-          },
-          {
-            "parameters": {
-              "do_not_enforce_on_create": false,
-              "required_status_checks": [
-                {
-                  "context": "codeowner-review"
-                },
-                {
-                  "context": "pr-template-check",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "test",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "unblocked"
-                }
-              ],
-              "strict_required_status_checks_policy": false
-            },
-            "type": "required_status_checks"
-          },
-          {
-            "type": "deletion"
-          },
-          {
-            "type": "non_fast_forward"
-          },
-          {
-            "type": "required_linear_history"
-          }
-        ],
-        "target": "branch"
-      }
-    },
-    "settings": {
-      "allow_auto_merge": true,
-      "allow_merge_commit": false,
-      "allow_rebase_merge": false,
-      "allow_squash_merge": true,
-      "allow_update_branch": false,
-      "default_branch": "main",
-      "delete_branch_on_merge": true,
-      "has_discussions": false,
-      "has_issues": true,
-      "has_projects": true,
-      "has_wiki": true,
-      "squash_merge_commit_message": "BLANK",
-      "squash_merge_commit_title": "PR_TITLE",
-      "web_commit_signoff_required": false
-    }
-  },
-  "hooks": {
-    "rulesets": {
-      "coverage": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "refs/heads/python-coverage-comment-action-data"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "type": "deletion"
-          },
-          {
-            "type": "non_fast_forward"
-          }
-        ],
-        "target": "branch"
+  "repos": {
+    "ci": {},
+    "core": {
+      "rulesets": {
+        "main": {
+          "rules": [
+            {
+              "type": "required_status_checks",
+              "parameters": {
+                "required_status_checks": [
+                  {
+                    "context": "codeowner-review"
+                  },
+                  {
+                    "context": "pr-template-check",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "test",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "unblocked"
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
-      "main": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "~DEFAULT_BRANCH"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "parameters": {
-              "allowed_merge_methods": [
-                "squash"
-              ],
-              "dismiss_stale_reviews_on_push": false,
-              "dismissal_restriction": {
-                "allowed_actors": [],
-                "enabled": false
-              },
-              "require_code_owner_review": false,
-              "require_extra_approval_for_unattributed_changes": true,
-              "require_last_push_approval": false,
-              "required_approving_review_count": 0,
-              "required_review_thread_resolution": true,
-              "required_reviewers": []
-            },
-            "type": "pull_request"
-          },
-          {
-            "parameters": {
-              "check_response_timeout_minutes": 120,
-              "grouping_strategy": "HEADGREEN",
-              "max_entries_to_build": 2,
-              "max_entries_to_merge": 5,
-              "merge_method": "SQUASH",
-              "min_entries_to_merge": 1,
-              "min_entries_to_merge_wait_minutes": 0
-            },
-            "type": "merge_queue"
-          },
-          {
-            "parameters": {
-              "do_not_enforce_on_create": false,
-              "required_status_checks": [
-                {
-                  "context": "codeowner-review",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "pr-template-check",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "test",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "unblocked"
-                },
-                {
-                  "context": "upgrade-smoke / upgrade-smoke (macos-latest)",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "upgrade-smoke / upgrade-smoke (ubuntu-latest)",
-                  "integration_id": 15368
-                }
-              ],
-              "strict_required_status_checks_policy": false
-            },
-            "type": "required_status_checks"
-          },
-          {
-            "type": "deletion"
-          },
-          {
-            "type": "non_fast_forward"
-          },
-          {
-            "type": "required_linear_history"
-          }
-        ],
-        "target": "branch"
+      "settings": {
+        "allow_update_branch": false,
+        "has_wiki": true
       }
     },
-    "settings": {
-      "allow_auto_merge": true,
-      "allow_merge_commit": false,
-      "allow_rebase_merge": false,
-      "allow_squash_merge": true,
-      "allow_update_branch": true,
-      "default_branch": "main",
-      "delete_branch_on_merge": true,
-      "has_discussions": false,
-      "has_issues": true,
-      "has_projects": true,
-      "has_wiki": false,
-      "squash_merge_commit_message": "BLANK",
-      "squash_merge_commit_title": "PR_TITLE",
-      "web_commit_signoff_required": false
-    }
-  },
-  "memory": {
-    "rulesets": {
-      "coverage": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "refs/heads/python-coverage-comment-action-data"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "type": "deletion"
+    "hooks": {
+      "rulesets": {
+        "coverage": {
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/heads/python-coverage-comment-action-data"
+              ]
+            }
           },
-          {
-            "type": "non_fast_forward"
-          }
-        ],
-        "target": "branch"
+          "enforcement": "active",
+          "rules": [
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            }
+          ],
+          "target": "branch"
+        },
+        "main": {
+          "rules": [
+            {
+              "type": "merge_queue",
+              "parameters": {
+                "check_response_timeout_minutes": 120,
+                "grouping_strategy": "HEADGREEN"
+              }
+            },
+            {
+              "type": "required_status_checks",
+              "parameters": {
+                "required_status_checks": [
+                  {
+                    "context": "codeowner-review",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "pr-template-check",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "test",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "unblocked"
+                  },
+                  {
+                    "context": "upgrade-smoke / upgrade-smoke (macos-latest)",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "upgrade-smoke / upgrade-smoke (ubuntu-latest)",
+                    "integration_id": 15368
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "memory": {
+      "rulesets": {
+        "coverage": {
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/heads/python-coverage-comment-action-data"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "rules": [
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            }
+          ],
+          "target": "branch"
+        },
+        "main": {
+          "rules": [
+            {
+              "type": "merge_queue",
+              "parameters": {
+                "check_response_timeout_minutes": 120,
+                "grouping_strategy": "HEADGREEN"
+              }
+            },
+            {
+              "type": "required_status_checks",
+              "parameters": {
+                "required_status_checks": [
+                  {
+                    "context": "codeowner-review",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "pr-template-check",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "test",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "unblocked"
+                  },
+                  {
+                    "context": "upgrade-smoke / upgrade-smoke (macos-latest)",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "upgrade-smoke / upgrade-smoke (ubuntu-latest)",
+                    "integration_id": 15368
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
-      "main": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "~DEFAULT_BRANCH"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "parameters": {
-              "allowed_merge_methods": [
-                "squash"
-              ],
-              "dismiss_stale_reviews_on_push": false,
-              "dismissal_restriction": {
-                "allowed_actors": [],
-                "enabled": false
-              },
-              "require_code_owner_review": false,
-              "require_extra_approval_for_unattributed_changes": true,
-              "require_last_push_approval": false,
-              "required_approving_review_count": 0,
-              "required_review_thread_resolution": true,
-              "required_reviewers": []
-            },
-            "type": "pull_request"
-          },
-          {
-            "parameters": {
-              "check_response_timeout_minutes": 120,
-              "grouping_strategy": "HEADGREEN",
-              "max_entries_to_build": 2,
-              "max_entries_to_merge": 5,
-              "merge_method": "SQUASH",
-              "min_entries_to_merge": 1,
-              "min_entries_to_merge_wait_minutes": 0
-            },
-            "type": "merge_queue"
-          },
-          {
-            "parameters": {
-              "do_not_enforce_on_create": false,
-              "required_status_checks": [
-                {
-                  "context": "codeowner-review",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "pr-template-check",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "test",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "unblocked"
-                },
-                {
-                  "context": "upgrade-smoke / upgrade-smoke (macos-latest)",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "upgrade-smoke / upgrade-smoke (ubuntu-latest)",
-                  "integration_id": 15368
-                }
-              ],
-              "strict_required_status_checks_policy": false
-            },
-            "type": "required_status_checks"
-          },
-          {
-            "type": "deletion"
-          },
-          {
-            "type": "non_fast_forward"
-          },
-          {
-            "type": "required_linear_history"
-          }
-        ],
-        "target": "branch"
+      "settings": {
+        "has_discussions": true
       }
     },
-    "settings": {
-      "allow_auto_merge": true,
-      "allow_merge_commit": false,
-      "allow_rebase_merge": false,
-      "allow_squash_merge": true,
-      "allow_update_branch": true,
-      "default_branch": "main",
-      "delete_branch_on_merge": true,
-      "has_discussions": true,
-      "has_issues": true,
-      "has_projects": true,
-      "has_wiki": false,
-      "squash_merge_commit_message": "BLANK",
-      "squash_merge_commit_title": "PR_TITLE",
-      "web_commit_signoff_required": false
-    }
-  },
-  "prompts": {
-    "rulesets": {
-      "coverage": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "refs/heads/python-coverage-comment-action-data"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "type": "deletion"
+    "prompts": {
+      "rulesets": {
+        "coverage": {
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/heads/python-coverage-comment-action-data"
+              ]
+            }
           },
-          {
-            "type": "non_fast_forward"
-          }
-        ],
-        "target": "branch"
+          "enforcement": "active",
+          "rules": [
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "non_fast_forward"
+            }
+          ],
+          "target": "branch"
+        },
+        "main": {
+          "rules": [
+            {
+              "type": "merge_queue",
+              "parameters": {
+                "check_response_timeout_minutes": 120,
+                "grouping_strategy": "HEADGREEN",
+                "max_entries_to_build": 5
+              }
+            },
+            {
+              "type": "required_status_checks",
+              "parameters": {
+                "required_status_checks": [
+                  {
+                    "context": "codeowner-review",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "pr-template-check",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "test",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "unblocked"
+                  },
+                  {
+                    "context": "upgrade-smoke / upgrade-smoke (macos-latest)",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "upgrade-smoke / upgrade-smoke (ubuntu-latest)",
+                    "integration_id": 15368
+                  }
+                ]
+              }
+            }
+          ]
+        }
       },
-      "main": {
-        "conditions": {
-          "ref_name": {
-            "exclude": [],
-            "include": [
-              "~DEFAULT_BRANCH"
-            ]
-          }
-        },
-        "enforcement": "active",
-        "rules": [
-          {
-            "parameters": {
-              "allowed_merge_methods": [
-                "squash"
-              ],
-              "dismiss_stale_reviews_on_push": false,
-              "dismissal_restriction": {
-                "allowed_actors": [],
-                "enabled": false
-              },
-              "require_code_owner_review": false,
-              "require_extra_approval_for_unattributed_changes": true,
-              "require_last_push_approval": false,
-              "required_approving_review_count": 0,
-              "required_review_thread_resolution": true,
-              "required_reviewers": []
-            },
-            "type": "pull_request"
-          },
-          {
-            "parameters": {
-              "check_response_timeout_minutes": 120,
-              "grouping_strategy": "HEADGREEN",
-              "max_entries_to_build": 5,
-              "max_entries_to_merge": 5,
-              "merge_method": "SQUASH",
-              "min_entries_to_merge": 1,
-              "min_entries_to_merge_wait_minutes": 0
-            },
-            "type": "merge_queue"
-          },
-          {
-            "parameters": {
-              "do_not_enforce_on_create": false,
-              "required_status_checks": [
-                {
-                  "context": "codeowner-review",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "pr-template-check",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "test",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "unblocked"
-                },
-                {
-                  "context": "upgrade-smoke / upgrade-smoke (macos-latest)",
-                  "integration_id": 15368
-                },
-                {
-                  "context": "upgrade-smoke / upgrade-smoke (ubuntu-latest)",
-                  "integration_id": 15368
-                }
-              ],
-              "strict_required_status_checks_policy": false
-            },
-            "type": "required_status_checks"
-          },
-          {
-            "type": "deletion"
-          },
-          {
-            "type": "non_fast_forward"
-          },
-          {
-            "type": "required_linear_history"
-          }
-        ],
-        "target": "branch"
+      "settings": {
+        "has_discussions": true
       }
     },
-    "settings": {
-      "allow_auto_merge": true,
-      "allow_merge_commit": false,
-      "allow_rebase_merge": false,
-      "allow_squash_merge": true,
-      "allow_update_branch": true,
-      "default_branch": "main",
-      "delete_branch_on_merge": true,
-      "has_discussions": true,
-      "has_issues": true,
-      "has_projects": true,
-      "has_wiki": false,
-      "squash_merge_commit_message": "BLANK",
-      "squash_merge_commit_title": "PR_TITLE",
-      "web_commit_signoff_required": false
+    ".github": {
+      "settings": {
+        "has_wiki": true,
+        "allow_update_branch": false
+      },
+      "rulesets": {
+        "main": {
+          "rules": [
+            {
+              "type": "required_status_checks",
+              "$remove": true
+            }
+          ]
+        }
+      }
     }
   }
 }

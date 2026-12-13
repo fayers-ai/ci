@@ -37,19 +37,58 @@ function normalise(value) {
 }
 
 function diff(want, got, where = []) {
-  const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
   if (isObject(want) && isObject(got)) {
     return [...new Set([...Object.keys(want), ...Object.keys(got)])].sort().flatMap((key) => diff(want[key], got[key], [...where, key]));
   }
   return JSON.stringify(want) === JSON.stringify(got) ? [] : [{ path: where.join('.'), want, got }];
 }
 
-const repoNames = (registry) => [...registry.repos.map(({ repo }) => repo), registry.ci];
+const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
+const byType = (value) => Array.isArray(value) && value.length > 0 && value.every((item) => isObject(item) && typeof item.type === 'string');
 
-async function snapshot(registry, api) {
+// Overlays a repo's override on the default. Rule lists merge by type, `$remove` drops a rule, other arrays are replaced.
+function merge(base, over) {
+  if (base === undefined) return over;
+  if (over === undefined) return base;
+  if (isObject(base) && isObject(over)) {
+    return Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])].map((key) => [key, merge(base[key], over[key])]));
+  }
+  if (byType(base) && byType(over)) {
+    const kept = base.filter(({ type }) => !over.some((item) => item.type === type));
+    const merged = base.flatMap((rule) => over.filter(({ type }) => type === rule.type).map((item) => merge(rule, item)));
+    return [...kept, ...merged, ...over.filter(({ type }) => !base.some((rule) => rule.type === type))].filter((rule) => !rule.$remove);
+  }
+  return over;
+}
+
+// The smallest override that `merge` turns back into `want`.
+function overrides(base, want) {
+  if (isObject(base) && isObject(want)) {
+    const entries = Object.keys(want).map((key) => [key, key in base ? overrides(base[key], want[key]) : want[key]]);
+    const kept = Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+    return Object.keys(kept).length ? kept : undefined;
+  }
+  if (byType(base) && byType(want)) {
+    const changed = want.flatMap((rule) => {
+      const old = base.find(({ type }) => type === rule.type);
+      if (!old) return [rule];
+      const over = overrides(old, rule);
+      return over ? [{ type: rule.type, ...over }] : [];
+    });
+    const removed = base.filter(({ type }) => !want.some((rule) => rule.type === type)).map(({ type }) => ({ type, $remove: true }));
+    return changed.length + removed.length ? [...removed, ...changed] : undefined;
+  }
+  return JSON.stringify(base) === JSON.stringify(want) ? undefined : want;
+}
+
+const wanted = (file, name) => normalise(merge(file.default, file.repos[name] ?? {}));
+
+const repoNames = (registry, file) => [...new Set([...registry.repos.map(({ repo }) => repo), registry.ci, ...Object.keys(file.repos)])];
+
+async function snapshot(owner, names, api) {
   const repos = {};
-  for (const repo of repoNames(registry)) {
-    const route = `repos/${registry.owner}/${repo}`;
+  for (const repo of names) {
+    const route = `repos/${owner}/${repo}`;
     const rulesets = {};
     for (const { id, name } of await api(`${route}/rulesets?includes_parents=false&per_page=100`)) {
       if (name in rulesets) throw new Error(`${repo} has more than one ruleset named ${name}`);
@@ -63,17 +102,47 @@ async function snapshot(registry, api) {
   return normalise(repos);
 }
 
-const gh = async (route) => JSON.parse(execFileSync('gh', ['api', route], { encoding: 'utf8' }));
+// Changes each drifted setting and ruleset. Rulesets that the file does not name are left alone, and a ruleset update sends back its bypass actors.
+async function apply(owner, names, file, live, api) {
+  for (const repo of names) {
+    const route = `repos/${owner}/${repo}`;
+    const want = wanted(file, repo);
+    const settings = Object.fromEntries(SETTINGS.filter((key) => JSON.stringify(want.settings[key]) !== JSON.stringify(live[repo].settings[key])).map((key) => [key, want.settings[key]]));
+    if (Object.keys(settings).length) await api(route, { method: 'PATCH', body: settings });
+    const ids = Object.fromEntries((await api(`${route}/rulesets?includes_parents=false&per_page=100`)).map(({ id, name }) => [name, id]));
+    for (const [name, ruleset] of Object.entries(want.rulesets)) {
+      if (!diff(ruleset, live[repo].rulesets[name]).length) continue;
+      if (!(name in ids)) {
+        await api(`${route}/rulesets`, { method: 'POST', body: { name, ...ruleset } });
+        continue;
+      }
+      const { bypass_actors } = await api(`${route}/rulesets/${ids[name]}`);
+      await api(`${route}/rulesets/${ids[name]}`, { method: 'PUT', body: { name, ...ruleset, ...(bypass_actors && { bypass_actors }) } });
+    }
+  }
+}
+
+async function gh(route, { method, body } = {}) {
+  const args = method ? ['-X', method, '--input', '-'] : [];
+  const out = execFileSync('gh', ['api', route, ...args], { encoding: 'utf8', input: body && JSON.stringify(body) });
+  return out ? JSON.parse(out) : undefined;
+}
 
 const show = (value) => (value === undefined ? 'missing' : JSON.stringify(value));
 
-async function run(argv, api = gh, file = FILE) {
-  const { values } = parseArgs({ args: argv, options: { check: { type: 'boolean' }, write: { type: 'boolean' } } });
-  if (!values.check === !values.write) throw new Error('usage: repo-settings.js --check | --write');
-  const live = await snapshot(JSON.parse(fs.readFileSync(REGISTRY, 'utf8')), api);
-  if (values.write) fs.writeFileSync(file, `${JSON.stringify(live, null, 2)}\n`);
+async function run(argv, api = gh, file = FILE, registry = JSON.parse(fs.readFileSync(REGISTRY, 'utf8'))) {
+  const { values } = parseArgs({ args: argv, options: { check: { type: 'boolean' }, write: { type: 'boolean' }, apply: { type: 'boolean' } } });
+  if ([values.check, values.write, values.apply].filter(Boolean).length !== 1) throw new Error('usage: repo-settings.js --check | --write | --apply');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const names = repoNames(registry, saved);
+  const live = await snapshot(registry.owner, names, api);
+  if (values.write) {
+    const repos = Object.fromEntries(names.map((name) => [name, overrides(normalise(saved.default), live[name]) ?? {}]));
+    fs.writeFileSync(file, `${JSON.stringify({ default: saved.default, repos }, null, 2)}\n`);
+  }
+  if (values.apply) await apply(registry.owner, names, saved, live, api);
   if (values.check) {
-    const problems = diff(normalise(JSON.parse(fs.readFileSync(file, 'utf8'))), live);
+    const problems = names.flatMap((name) => diff(wanted(saved, name), live[name], [name]));
     if (problems.length) {
       throw new Error(problems.map(({ path: where, want, got }) => `${where}: want ${show(want)}, got ${show(got)}`).join('\n'));
     }
@@ -87,4 +156,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SETTINGS, diff, normalise, run, snapshot };
+module.exports = { SETTINGS, diff, merge, normalise, overrides, run, snapshot };
