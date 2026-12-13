@@ -5,7 +5,7 @@ Rules for changing this repo. The README is for users. Rules shared by every rep
 ## Tests
 
 ```sh
-node --test .github/actions/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
+node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
 ```
 
 CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, with the rules in `biome.json` and the version from its `$schema` URL. The job fails when that URL is not `https://biomejs.dev/schemas/X.Y.Z/schema.json`.
@@ -118,6 +118,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 - The `automate` job sets the `pr-template-check` commit status with `github.token` on every PR event except `closed`, so the latest run in the PR's concurrency group sets it on the head. Bot PRs skip the body check, and same-repo bot `bot/shared-files` and release PRs also skip the synced file check and the yappy check. When the check cannot run, the status is error.
 - `blocked:checks` follows failing required check runs and required commit statuses, except `unblocked`.
+- `project-automation.yml` also runs on a completed `check_run` with conclusion `failure` or `timed_out`, with its own concurrency group per check run id that never cancels. The `automate` job then labels the PR with that head as for a finished CI run, and `cancel/cancel-runs.js` cancels the other queued and in-progress `pull_request` runs of the head, except the `PR event` relay run. It acts only when the check is a required check of the PR's base branch, the PR is open and `check_run.pull_requests[0]` is the PR whose head is the check's commit. Merge queue commits and fork PRs list no PR, so their runs are never cancelled. A cancelled run is neither failed nor passed, so a required check it leaves unfinished keeps the PR unmergeable until a rerun of the failed jobs or a push, and the newest check run per name then decides `blocked:checks`.
 
 ## Upgrade smoke
 

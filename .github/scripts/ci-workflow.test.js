@@ -14,6 +14,14 @@ test('ci.yml gives each pull request one group and each other run its own group'
 
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', ...parts), 'utf8');
 
+test('project-automation.yml runs on a failed check run, with its own group that never cancels', () => {
+  const workflow = read('.github', 'workflows', 'project-automation.yml');
+  assert.match(workflow, /\n {2}check_run:\n {4}types: \[completed\]\n/);
+  assert.match(workflow, /github\.event_name == 'check_run' && format\('check-run-\{0\}', github\.event\.check_run\.id\)/);
+  assert.match(workflow, /\n {4}if: github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\n/);
+  assert.match(workflow, /\n {4}permissions:\n {6}actions: write\n/);
+});
+
 test('pr-automation.yml skips a workflow_run event of a cancelled run or a push', () => {
   assert.match(read('.github', 'workflows', 'pr-automation.yml'), /\n {4}if: [^\n]*&& github\.event\.workflow_run\.conclusion != 'cancelled' && github\.event\.workflow_run\.event != 'push' &&/);
 });
