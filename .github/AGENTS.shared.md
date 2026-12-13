@@ -17,6 +17,7 @@ This file is a copy from [fayers-ai/ci](https://github.com/fayers-ai/ci/blob/mai
 ## Review
 
 - The files under `.github/instructions/` are copies from fayers-ai/ci. Edit them there. A CI check fails when a copy differs.
+- Check a change against the repo's design docs and ADRs. A change that replaces a recorded decision adds or updates the ADR in the same PR.
 - Run the local `pr-review` loop before a PR is ready, then add the `review:agent` label. Do not wait for a Copilot review.
 
 ## UI

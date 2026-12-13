@@ -17,6 +17,7 @@ excludeAgent: "cloud-agent"
 
 - Read `AGENTS.md` at the repository root, or `CONTRIBUTING.md` where it has no `AGENTS.md`. Flag a change that breaks a rule there.
 - In llm-prompts, the rules below summarise the shared rules in `src/llm_prompts/prompts/shared/rules/`. Where they differ, the shared rule wins. MUST NOT flag the drift in any PR.
+- Where the repo has design docs or ADRs, such as under `docs/design/` or an `adr/` folder, check the change against them. Flag a break and name the principle or ADR. Where the repo has none, skip this. A change that replaces a recorded decision must add or update the ADR in the same PR.
 - Review instructions are synced from fayers-ai/ci. Do not require a same-PR edit of the synced copy. Skip the sync PRs.
 
 ## Scope
