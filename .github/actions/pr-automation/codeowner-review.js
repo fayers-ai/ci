@@ -136,8 +136,8 @@ async function diffKept(github, context, pr, moves) {
   return true;
 }
 
-/** The changed lines of a file patch, with hunk headers stripped of their line numbers, and with `context` also its context lines and no-newline markers. */
-const changedLines = ({ patch, sha }, context = false) => patch?.split('\n').filter((line) => (context ? /^([-+ \\]|@@)/ : /^([-+]|@@)/).test(line)).map((line) => line.replace(/^@@ [^@]*@@/, '@@')) ?? [sha];
+/** The changed lines of a file patch, with hunk headers stripped of their line numbers and section headings, and with `context` also its context lines and no-newline markers. */
+const changedLines = ({ patch, sha }, context = false) => patch?.split('\n').filter((line) => (context ? /^([-+ \\]|@@)/ : /^([-+]|@@)/).test(line)).map((line) => line.replace(/^@@ [^@]*@@.*/, '@@')) ?? [sha];
 
 /** The merge-base and files of a comparison, or undefined when unreadable. */
 async function compareFiles(github, context, basehead) {
