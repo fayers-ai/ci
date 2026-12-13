@@ -1,5 +1,5 @@
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('./sync-project-status.js');
-const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver, isOwnerPr, copilotApprovedOwnerPr, demoteHumanTier, localReviewed } = require('./copilot-review.js');
+const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver, isOwnerPr, copilotApprovedOwnerPr, localReviewed } = require('./copilot-review.js');
 const { syncLabel, labelledByBot, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
@@ -197,13 +197,13 @@ async function teamMember({ teamClient, context }, username) {
 }
 
 /** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds, or Copilot approved as `copilotApproved` allows. The repo owner's comment counts only on their own PR, and every other approver needs write access. With `team` and a REVIEW_TEAM set, only a team member's approval counts, and Copilot's does not. */
-async function approved({ github, teamClient, context, pr, comments, reviews, allReviews }, excluded, { ownerSelf, team }) {
+async function approved({ github, teamClient, context, pr, comments, reviews, allReviews }, excluded, { ownerSelf, team, ownerOnly }) {
   const byTeam = team && Boolean(process.env.REVIEW_TEAM);
-  if (!byTeam && (await copilotApproved({ github, context, pr, allReviews }, ownerSelf))) return true;
+  if (!byTeam && !ownerOnly && (await copilotApproved({ github, context, pr, allReviews }, ownerSelf))) return true;
   const owner = ownerLogin(context.repo);
   const approvals = [...latestReviews(await reviews()).values()].filter(({ state }) => state === 'APPROVED').map((review) => [review.user.login.toLowerCase(), () => reviewHolds({ github, context, pr }, review)]);
   approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr }, created_at)]).filter(([login]) => login !== owner || isOwnerPr(context, pr)));
-  for (const [username, holds] of approvals.filter(([login]) => !excluded.includes(login))) {
+  for (const [username, holds] of approvals.filter(([login]) => !excluded.includes(login) && (!ownerOnly || login === owner))) {
     try {
       const permitted = byTeam ? await teamMember({ teamClient, context }, username) : username === owner || WRITE_PERMISSIONS.includes((await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username })).data.permission);
       if (permitted && (await holds())) return true;
@@ -219,8 +219,6 @@ async function ownerTierLabels({ github, context, core, pr, reviews }) {
   const names = (pr.labels ?? []).map(({ name }) => name);
   const target = { ...context.repo, issue_number: pr.number };
   const [agent, maintainers] = [TIERS['review:agent'].label, TIERS['review:maintainers'].label];
-  const demoted = await demoteHumanTier({ github, context, core, pr, names, target });
-  if (demoted) return demoted;
   if (!names.some((name) => Object.hasOwn(TIERS, name))) {
     if (!(await copilotApprovedOwnerPr({ github, context, pr }))) return names;
     await syncLabel({ github, core, target, names, label: agent, active: true });

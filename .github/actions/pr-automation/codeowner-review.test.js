@@ -272,15 +272,6 @@ test('review:human assigns the repo owner to their own PR once, and the other ti
   }
 });
 
-test('review:human assigns no one on the owner PR a holding Copilot approval meets, and unassigns the owner', async () => {
-  for (const [assignees, expected] of [[[], []], [[OWNER], [['removeAssignees', 7, [OWNER]]]]]) {
-    const f = tiered({ author: OWNER, labels: ['review:human'], copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]], comments: [['github-actions[bot]', '<!-- copilot-tier-verdict:0 -->', AFTER, 'Bot']] });
-    f.context.payload.pull_request.assignees = assignees.map((login) => ({ login }));
-    await gate(f);
-    assert.deepEqual([f.calls.map(([, , state]) => state), f.labelCalls.filter(([call]) => call.endsWith('Assignees'))], [['success'], expected], `${assignees}`);
-  }
-});
-
 test('a failed owner assignment warns and still reports the tier status', async () => {
   const f = tiered({ author: OWNER, labels: ['review:human'], ...COPILOT_CHANGES });
   f.github.rest.issues.addAssignees = async () => { throw new Error('boom'); };
@@ -397,7 +388,7 @@ test('the owner approval comment text comes from .github/review.json', () =>
       assert.deepEqual(f.calls.map(([, , state]) => state), [expected], body);
     }
     const { description } = await configuredTierResult(['review:human'], async () => false, true);
-    assert.equal(description, 'Needs the owner to comment "Ship It", a Copilot approval or another collaborator approval');
+    assert.equal(description, 'Needs the owner to comment "Ship It"');
   }));
 
 test('a review.json without an approval comment text or with an empty owner fails to load', () => {
@@ -593,15 +584,15 @@ test('with a review team, review:maintainers counts only a team member approval,
   }
 });
 
-test('a Copilot approval that still holds meets both human tiers on a contributor PR, and only review:human on the owner PR', async () => {
+test('a Copilot approval that still holds meets review:maintainers on a contributor PR, and no tier on the owner PR', async () => {
   const copilot = (state, commit) => ({ reviews: [['copilot-pull-request-reviewer[bot]', state, true, commit]] });
   for (const labels of [['review:human'], ['review:maintainers']]) {
     for (const [name, options, expected] of [
-      ['a Copilot approval', copilot('APPROVED'), 'success'],
+      ['a Copilot approval', copilot('APPROVED'), labels[0] === 'review:human' ? 'pending' : 'success'],
       ['a Copilot comment-only review', copilot('COMMENTED'), 'pending'],
       ['a dismissed Copilot approval', { reviews: [...copilot('APPROVED').reviews, ['copilot-pull-request-reviewer[bot]', 'DISMISSED', true]] }, 'pending'],
       ['a Copilot approval a push voided', copilot('APPROVED', 'old'), 'pending'],
-      ['a Copilot approval on the owner PR', { author: OWNER, ...copilot('APPROVED') }, labels[0] === 'review:human' ? 'success' : 'pending'],
+      ['a Copilot approval on the owner PR', { author: OWNER, ...copilot('APPROVED') }, 'pending'],
       ['a Copilot approval on a bot PR', { author: 'Copilot', authorType: 'Bot', ...copilot('APPROVED') }, 'pending'],
     ]) {
       const [states] = await outcome({ labels, copilotApproved: false, ...options });
@@ -669,33 +660,6 @@ test('review:agent counts only when the repo owner added it last or approved aft
   }
 });
 
-test('a Copilot approval of the head moves the owner review:human PR to review:agent once, posts the verdict and counts the over-escalation', async () => {
-  const verdict = '### \u{1F7E2} Approval recommended';
-  const relabels = (f) => f.labelCalls.filter(([call, label]) => ['addLabels', 'removeLabel'].includes(call) && String(label).startsWith('review:'));
-  const f = tiered({ author: OWNER, labels: ['review:human'], copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', `${verdict}\nLooks fine.`]] });
-  await gate(f);
-  assert.deepEqual([f.calls.map(([, , state]) => state), relabels(f)], [['success'], [['addLabels', ['review:agent']], ['removeLabel', 'review:human']]]);
-  assert.match(f.posted[0], /copilot-tier-verdict:0/);
-  assert.ok(f.posted[0].includes(verdict));
-  assert.match(f.summaries.join(''), /Over-escalation: #7/);
-  for (const [name, options, setup, expected = []] of [
-    ['owner put review:human back', { comments: [['github-actions[bot]', '<!-- copilot-tier-verdict:0 -->', AFTER, 'Bot']] }],
-    ['older head', { reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'old', verdict]] }],
-    ['changes recommended', { reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### \u{1F7E1} Changes recommended']] }],
-    ['another author PR', { author: 'stranger', reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', verdict]] }],
-    ['dismissed review', { reviews: [['copilot-pull-request-reviewer[bot]', 'DISMISSED', true, 'abc', verdict]] }],
-    ['no Copilot review', { reviews: [] }],
-    ['no local-review success on the head', { localReview: null, reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', verdict]] }],
-    ['label add failed', { reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', verdict]] }, (g) => { g.github.rest.issues.addLabels = async () => { throw new Error('gone'); }; }],
-    ['label removal failed', { reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', verdict]] }, (g) => { g.github.rest.issues.removeLabel = async () => { throw new Error('gone'); }; }, [['addLabels', ['review:agent']]]],
-  ]) {
-    const g = tiered({ author: OWNER, labels: ['review:human'], copilotApproved: false, ...options });
-    setup?.(g);
-    await gate(g);
-    assert.deepEqual([relabels(g), g.posted, g.summaries], [expected, [], []], name);
-  }
-});
-
 test('another collaborator approval before a push that changed the diff no longer holds', async () => {
   const options = { labels: ['review:maintainers'], permission: 'write', activities: [['abc', PUSHED, 'push', 'old']] };
   assert.deepEqual((await outcome({ ...options, reviews: [['friend', 'APPROVED', false, 'old', '', BEFORE]] }))[0], ['pending']);
@@ -713,4 +677,15 @@ test('a PR with no review label gets the tier labels created and stays pending w
   assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending']]);
   assert.deepEqual(f.labelCalls.slice(0, 3), [['createLabel', 'review:agent'], ['createLabel', 'review:human'], ['createLabel', 'review:maintainers']]);
   assert.deepEqual(f.labelCalls.filter(([, name]) => name === 'pending:approval' || (Array.isArray(name) && name.includes('pending:approval'))), []);
+});
+
+test('review:human passes only on the owner approval, not another collaborator or Copilot', async () => {
+  const copilot = [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]];
+  const base = { labels: ['review:human'], permission: 'write' };
+  assert.deepEqual((await outcome({ ...base, reviews: [['friend', 'APPROVED']] }))[0], ['pending']);
+  assert.deepEqual((await outcome({ ...base, comments: [['friend', 'approved', AFTER]] }))[0], ['pending']);
+  assert.deepEqual((await outcome({ ...base, reviews: copilot }))[0], ['pending']);
+  assert.deepEqual((await outcome({ ...base, author: OWNER, reviews: copilot }))[0], ['pending']);
+  assert.deepEqual((await outcome({ ...base, reviews: [[OWNER, 'APPROVED']] }))[0], ['success']);
+  assert.deepEqual((await outcome({ ...base, author: OWNER, comments: [[OWNER, 'approved', AFTER]], ...COPILOT_CHANGES }))[0], ['success']);
 });
