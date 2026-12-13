@@ -10,6 +10,7 @@
   { "from": ".github/review.json" },
   { "from": ".github/scripts/upgrade-smoke-hooks.sh" },
   { "from": ".node-version" },
+  { "from": "templates/LICENSE", "to": "LICENSE" },
   { "from": ".github/workflows/pr-event.yml" },
   { "from": "templates/release-please-config.json", "to": "release-please-config.json", "replace": { "__REPO__": "{package}" } },
   { "from": "templates/renovate.json", "to": "renovate.json" },
