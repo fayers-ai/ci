@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - id: repos
-        run: echo "repos=$(jq -r '[.repos[].repo, .ci] | join(",")' .github/repos.json)" >> "$GITHUB_OUTPUT"
+        run: echo "repos=$(jq -r '[.repos[].repo, .ci, ".github"] | join(",")' .github/repos.json)" >> "$GITHUB_OUTPUT"
       - id: app
         uses: fayers-ai/ci/.github/actions/app-token@main
         with:
