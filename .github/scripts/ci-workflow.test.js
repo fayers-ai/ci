@@ -53,7 +53,7 @@ test('sync-shared-files.yml runs on a change to every file of the manifest', () 
     assert.ok(sync.includes(`      - ${from}\n`), from);
   }
   assert.match(sync, /include: \$\{\{ fromJSON\(needs\.plan\.outputs\.repos\) \}\}/);
-  assert.match(sync, /jq -c \.repos \.github\/repos\.json/);
+  assert.match(sync, /jq -c '\.repos \+ \[\{repo: \.ci\}\]' \.github\/repos\.json/);
   const { repos } = JSON.parse(read('.github', 'repos.json'));
   for (const key of ['repo', 'package']) {
     assert.equal(new Set(repos.map((entry) => entry[key])).size, repos.length, key);

@@ -46,7 +46,7 @@ jobs:
       - id: repos
         run: |
           {
-            echo "repos=$(jq -c .repos .github/repos.json)"
+            echo "repos=$(jq -c '.repos + [{repo: .ci}]' .github/repos.json)"
             echo "ci_repo=$(jq -r .ci .github/repos.json)"
             echo "shared=$(jq -r .shared .github/repos.json)"
           } >> "$GITHUB_OUTPUT"

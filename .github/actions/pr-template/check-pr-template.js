@@ -83,9 +83,6 @@ async function checkYappy({ github, context, body, files }) {
 }
 
 async function findSharedFileIssues(github, context, files) {
-  if (context.repo.repo === CANONICAL_REPO) {
-    return [];
-  }
   const deleted = new Set(
     files.map((f) => (f.status === 'removed' ? f.filename : f.status === 'renamed' ? f.previous_filename : null))
   );

@@ -15,13 +15,13 @@ function renderFiles(repo, sharedRoot = process.env.SHARED_ROOT ?? ROOT) {
   const placeholders = (text) => [...text.matchAll(/\{([\w-]+)\}/g)].map(([, key]) => key);
   const fill = (text) => text.replace(/\{([\w-]+)\}/g, (_, key) => values[key]);
   return JSON.parse(readOwn('.github/shared-files.json'))
-    .filter(({ to = '', replace = {} }) => [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
+    .filter(({ to = '', replace = {}, 'to-ci': toCi = false }) => (repo !== ci || toCi) && [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
     .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false, source = 'ci' }) => ({
       to: fill(to),
       content: Object.entries(replace).reduce((text, [old, value]) => text.replaceAll(old, fill(value)), readFrom(source === 'shared' ? sharedRoot : ROOT, from)),
       keepCallerInputs,
     }))
-    .concat({ to: '.github/workflows/copilot-setup-steps.yml', content: copilotSetupSteps(readOwn('templates/copilot-setup-steps.yml'), registry, repo), keepCallerInputs: false });
+    .concat(repo === ci ? [] : [{ to: '.github/workflows/copilot-setup-steps.yml', content: copilotSetupSteps(readOwn('templates/copilot-setup-steps.yml'), registry, repo), keepCallerInputs: false }]);
 }
 
 function sync(target, repo) {
@@ -29,6 +29,9 @@ function sync(target, repo) {
     const file = path.join(target, to);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, keepCallerInputs && fs.existsSync(file) ? keepWithInputs(content, fs.readFileSync(file, 'utf8')) : content);
+  }
+  if (repo === JSON.parse(readOwn('.github/repos.json')).ci) {
+    return;
   }
   const gitignore = path.join(target, '.gitignore');
   fs.writeFileSync(gitignore, ignoreDeps(fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8') : ''));
