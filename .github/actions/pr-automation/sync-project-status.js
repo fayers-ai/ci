@@ -1,4 +1,5 @@
 const { RELEASE_BRANCH_PREFIX } = require('../../scripts/constants.js');
+const { THREADS_FIELDS, hasUnresolvedThreads } = require('./threads/threads.js');
 
 // Re-derive these IDs with: gh project field-list 1 --owner fayers-ai --format json
 const PROJECT_ID = 'PVT_kwDOFaWrSc4Bt8Y6';
@@ -45,7 +46,7 @@ function resolveStatus(pr, requirementsMet) {
   if (pr.isInMergeQueue) {
     return STATUS_OPTION.IN_QUEUE;
   }
-  if (pr.isDraft) {
+  if (pr.isDraft || hasUnresolvedThreads(pr)) {
     return STATUS_OPTION.IN_PROGRESS;
   }
   return isApproved(pr, requirementsMet) ? STATUS_OPTION.APPROVED : STATUS_OPTION.REVIEW;
@@ -54,7 +55,7 @@ function resolveStatus(pr, requirementsMet) {
 const DATE_VALUE = '{ ... on ProjectV2ItemFieldDateValue { date } }';
 const PROJECT_ITEM_FIELDS = `projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } startDate: fieldValueByName(name: "Start date") ${DATE_VALUE} targetDate: fieldValueByName(name: "Target date") ${DATE_VALUE} } }`;
 
-const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid labels(first: 50) { nodes { name } } closingIssuesReferences(first: 10) { nodes { id state ${PROJECT_ITEM_FIELDS} } }`;
+const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid ${THREADS_FIELDS} labels(first: 50) { nodes { name } } closingIssuesReferences(first: 10) { nodes { id state ${PROJECT_ITEM_FIELDS} } }`;
 
 async function fetchPr(github, { owner, repo, number }, extraFields = '') {
   const { repository } = await github.graphql(
@@ -288,4 +289,4 @@ async function sync({ github, context, core }) {
   await syncPr(github, context.repo, pr, core);
 }
 
-module.exports = { PROJECT_ID, STATUS_FIELD_ID, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, resolveStatus, setStatus, sync };
+module.exports = { PROJECT_ID, STATUS_FIELD_ID, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, listOpen, PR_FIELDS, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, resolveStatus, setStatus, sync };

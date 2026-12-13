@@ -1,10 +1,12 @@
-const { findPr, writerReviews, changesRequested } = require('./sync-project-status.js');
+const { findPr, listOpen, PR_FIELDS, writerReviews, changesRequested } = require('./sync-project-status.js');
 const { isBlockedLabel, syncUnblocked, REASON_PREFIX } = require('../blocked/blocked.js');
 const { dequeue } = require('./merge-group.js');
+const { hasUnresolvedThreads } = require('./threads/threads.js');
 
 const BLOCKED_LABEL = { name: 'blocked', color: 'd73a4a', description: 'Open dependencies or changes requested' };
 const blockedLabel = (reason, description) => ({ name: `${REASON_PREFIX}${reason}`, color: BLOCKED_LABEL.color, description });
 const CHANGES_REQUESTED_LABEL = blockedLabel('changes-requested', 'A reviewer requested changes');
+const THREADS_LABEL = blockedLabel('threads', 'A review thread is unresolved');
 const PENDING_APPROVAL_LABEL = { name: 'pending:approval', color: 'fbca04', description: 'Waiting for a required approval' };
 
 const BOT_LOGIN = 'github-actions[bot]';
@@ -142,7 +144,21 @@ async function labelBlocked({ github, removeClient = github, context, core }) {
   }
   const names = pr.labels.nodes.map(({ name }) => name);
   await syncLabel({ github, removeClient, core, target: { ...context.repo, issue_number: pr.number }, names, label: CHANGES_REQUESTED_LABEL, active: changesRequested(pr, writerReviews(pr)) });
+  await syncLabel({ github, removeClient, core, target: { ...context.repo, issue_number: pr.number }, names, label: THREADS_LABEL, active: hasUnresolvedThreads(pr) });
   await syncUnblocked({ github, repo: context.repo, number: pr.number });
 }
 
-module.exports = { isRenovate, labelArea, matchesLabel, hasBreakingChange, label, labelBlocked, ensureLabel, addLabels, removeLabel, labelledByBot, blockedLabel, syncLabel, BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, PENDING_APPROVAL_LABEL };
+/** Scheduled repair of the threads label on every open PR, for review events that were lost. */
+async function labelThreadsOpen({ github, removeClient = github, context, core }) {
+  for (const pr of await listOpen(github, context.repo, 'pullRequests', PR_FIELDS)) {
+    try {
+      const names = pr.labels.nodes.map(({ name }) => name);
+      await syncLabel({ github, removeClient, core, target: { ...context.repo, issue_number: pr.number }, names, label: THREADS_LABEL, active: hasUnresolvedThreads(pr) });
+      await syncUnblocked({ github, repo: context.repo, number: pr.number });
+    } catch (error) {
+      core.warning(`Failed to sync the threads label on #${pr.number}: ${error.message}`);
+    }
+  }
+}
+
+module.exports = { labelThreadsOpen, isRenovate, labelArea, matchesLabel, hasBreakingChange, label, labelBlocked, ensureLabel, addLabels, removeLabel, labelledByBot, blockedLabel, syncLabel, BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, THREADS_LABEL, PENDING_APPROVAL_LABEL };

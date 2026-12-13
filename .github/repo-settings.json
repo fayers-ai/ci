@@ -137,6 +137,10 @@
         "color": "d73a4a",
         "description": "Open dependencies"
       },
+      "blocked:threads": {
+        "color": "d73a4a",
+        "description": "A review thread is unresolved"
+      },
       "breaking": {
         "color": "b60205",
         "description": "User-visible breaking change"

@@ -2,6 +2,7 @@ const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('.
 const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver, isOwnerPr, copilotApprovedOwnerPr, localReviewed } = require('./copilot-review.js');
 const { adrTierLabels } = require('./adr/tier.js');
 const { syncLabel, labelledByBot, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
+const { fetchHasUnresolvedThreads } = require('./threads/threads.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
 const { apps } = require('../../repos.json');
@@ -400,7 +401,7 @@ async function syncPendingLabel({ github, context, core, pr, state, description 
   }
   const names = current.labels.map(({ name }) => name);
   const pending = state === 'pending';
-  const active = pending && description !== NEEDS_TIER_LABEL;
+  const active = pending && description !== NEEDS_TIER_LABEL && !await fetchHasUnresolvedThreads(github, context.repo, pr.number);
   if (pending && !names.includes(PENDING_APPROVAL_LABEL.name)) {
     for (const { label } of Object.values(TIERS)) await ensureLabel(github, core, context.repo, label);
   }
