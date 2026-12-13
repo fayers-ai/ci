@@ -137,12 +137,22 @@ runs:
           const { label } = require(`${process.env.ACTION_PATH}/label-pr.js`)
           await label({ github, context, core })
 
+    - name: Check out the shared files
+      if: ${{ !cancelled() && inputs.event-name == 'pull_request' && inputs.event-action != 'closed' }}
+      continue-on-error: true
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ github.repository_owner }}/.github
+        token: ${{ inputs.github-token }}
+        path: .shared-files
+
     - name: Check the PR template
       if: ${{ !cancelled() && inputs.event-name == 'pull_request' && inputs.event-action != 'closed' }}
       continue-on-error: true
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
+        SHARED_ROOT: ${{ github.workspace }}/.shared-files
       with:
         retries: 3
         github-token: ${{ inputs.github-token }}

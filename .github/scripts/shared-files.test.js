@@ -74,3 +74,38 @@ test('the shared files include the Copilot setup steps, and sync ignores their c
   assert.strictEqual(fs.readFileSync(path.join(target, '.github', 'workflows', 'copilot-setup-steps.yml'), 'utf8'), copilot.content);
   assert.match(fs.readFileSync(path.join(target, '.gitignore'), 'utf8'), /^\.deps\/$/m);
 });
+
+test('every shared file entry has a source of ci or shared, and the registry names the shared repo', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'shared-files.json'), 'utf8'));
+  const registry = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'repos.json'), 'utf8'));
+  assert.strictEqual(registry.shared, '.github');
+  for (const { from, source } of manifest) assert.ok(['ci', 'shared'].includes(source), from);
+  assert.deepStrictEqual(manifest.filter(({ source }) => source === 'shared').map(({ from }) => from), [
+    '.github/instructions/review.instructions.md',
+    '.github/instructions/prompts.instructions.md',
+    '.github/instructions/python.instructions.md',
+    '.github/instructions/typescript.instructions.md',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+    '.github/AGENTS.shared.md',
+    'templates/LICENSE',
+    'templates/release-please-config.json',
+    'templates/renovate.json',
+    'templates/paths/tool_paths.py',
+    'templates/paths/tests/test_shared_tool_paths.py',
+    'templates/paths/names.py',
+  ]);
+});
+
+test('renderFiles reads shared files from the shared root and ci files from this repo', (t) => {
+  const shared = tempDir('shared-root-');
+  t.after(() => fs.rmSync(shared, { recursive: true }));
+  for (const { from, source } of JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'shared-files.json'), 'utf8'))) {
+    if (source !== 'shared') continue;
+    fs.mkdirSync(path.dirname(path.join(shared, from)), { recursive: true });
+    fs.writeFileSync(path.join(shared, from), `from the shared root: ${from}`);
+  }
+  const files = new Map(renderFiles('hooks', shared).map(({ to, content }) => [to, content]));
+  assert.strictEqual(files.get('.github/PULL_REQUEST_TEMPLATE.md'), 'from the shared root: .github/PULL_REQUEST_TEMPLATE.md');
+  assert.strictEqual(files.get('LICENSE'), 'from the shared root: templates/LICENSE');
+  assert.strictEqual(files.get('.github/pr-body.json'), fs.readFileSync(path.join(ROOT, '.github', 'pr-body.json'), 'utf8'));
+});

@@ -160,7 +160,7 @@ async function run({ github, context, core, status }) {
     core.warning(`Yappy check skipped: ${error.message}`);
   }
 
-  const templateSections = parseTemplateSections(fs.readFileSync(path.join(CANONICAL_ROOT, '.github', 'PULL_REQUEST_TEMPLATE.md'), 'utf8'));
+  const templateSections = parseTemplateSections(fs.readFileSync(path.join(process.env.SHARED_ROOT ?? CANONICAL_ROOT, '.github', 'PULL_REQUEST_TEMPLATE.md'), 'utf8'));
   const issues = [
     ...(bot ? [] : findBodyIssues(templateSections, body)),
     ...(await findSharedFileIssues(github, context, files)),

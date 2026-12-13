@@ -246,3 +246,18 @@ test('ci.yml skips the test job for a tree the merge queue already tested', () =
   assert.match(ciWorkflow, /\n {2}tested-tree:\n {4}if: github\.event_name == 'merge_group' \|\| github\.event_name == 'push'\n[\s\S]*uses: \.\/\.github\/actions\/tested-tree\n/);
   assert.match(ciWorkflow, /\n {2}test:\n {4}needs: tested-tree\n {4}if: always\(\) && needs\.tested-tree\.outputs\.same != 'true'\n/);
 });
+
+test('sync-shared-files.yml is callable, reads its scripts at its own commit and checks out the shared repo', () => {
+  const sync = read('.github', 'workflows', 'sync-shared-files.yml');
+  assert.match(sync, /^ {2}workflow_call:\n/m);
+  assert.strictEqual(sync.split('repository: ${{ job.workflow_repository }}\n          ref: ${{ job.workflow_sha }}').length, 3);
+  assert.match(sync, /repository: \$\{\{ github\.repository_owner \}\}\/\$\{\{ needs\.plan\.outputs\.shared \}\}\n\s+path: shared\n/);
+  assert.match(sync, /SHARED_ROOT: \$\{\{ github\.workspace \}\}\/shared/);
+  assert.ok(!sync.includes('github.event.repository.name'));
+});
+
+test('pr-automation checks out the shared repo for the PR template check', () => {
+  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
+  assert.match(action, /repository: \$\{\{ github\.repository_owner \}\}\/\.github\n\s+token: \$\{\{ inputs\.github-token \}\}\n\s+path: \.shared-files\n/);
+  assert.match(action, /SHARED_ROOT: \$\{\{ github\.workspace \}\}\/\.shared-files/);
+});
