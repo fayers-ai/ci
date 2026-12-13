@@ -219,8 +219,9 @@ const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user =
   };
   github.rest = { issues: { get: async ({ owner, repo, issue_number: number }) => {
     calls.push({ query: 'rest', vars: { owner, repo, number } });
-    return { data: { status } };
+    return { data: { status, issue_field_values: [] } };
   } } };
+  github.request = async () => ({});
   const payload = { action: 'status_changed', issue: { number: 5, node_id: 'I_1', title: 't', user, status: staleStatus } };
   await sync({ github, context: { eventName: 'issues', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
   return calls.filter(({ query }) => /updateProjectV2ItemFieldValue/.test(query));
@@ -337,16 +338,29 @@ test('the dependency check writes unblocked after the other writers, and the tem
 const today = () => new Date().toISOString().slice(0, 10);
 const issueItem = (dates = {}) => ({ nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: STATUS_OPTION.REVIEW }, ...dates }] });
 
-const syncClosedIssue = async (projectItems) => {
+const ISSUE_START_DATE_FIELD_ID = 50651159;
+const ISSUE_TARGET_DATE_FIELD_ID = 50651160;
+const issueFields = [];
+const issueFieldMocks = (values = []) => ({
+  rest: { issues: { get: async () => ({ data: { issue_field_values: values } }) } },
+  request: async (route, params) => {
+    issueFields.push({ route, ...params });
+    return {};
+  },
+});
+const withValue = (id) => [{ issue_field_id: id, value: '2026-01-02' }];
+
+const syncClosedIssue = async (projectItems, values) => {
+  issueFields.length = 0;
   const updates = [];
-  const github = { graphql: async (query, vars) => {
+  const github = { ...issueFieldMocks(values), graphql: async (query, vars) => {
     if (/updateProjectV2ItemFieldValue/.test(query)) {
       updates.push(vars);
       return {};
     }
     return { issue: { projectItems }, addProjectV2ItemById: { item: { id: 'new-item' } } };
   } };
-  const payload = { action: 'closed', issue: { node_id: 'I_1', title: 't', user: { type: 'User' } } };
+  const payload = { action: 'closed', issue: { number: 7, node_id: 'I_1', title: 't', user: { type: 'User' } } };
   await sync({ github, context: { eventName: 'issues', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
   return updates;
 };
@@ -363,15 +377,32 @@ test('a closed issue keeps a Target date that is already set', async () => {
   assert.deepEqual(updates.map(({ fieldId }) => fieldId), [STATUS_FIELD_ID]);
 });
 
+test('a closed issue also gets today as its Target date issue field', async () => {
+  await syncClosedIssue(issueItem());
+  assert.deepEqual(issueFields, [{ route: 'POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', owner: 'o', repo: 'r', issue_number: 7, issue_field_values: [{ field_id: ISSUE_TARGET_DATE_FIELD_ID, value: today() }] }]);
+});
+
+test('a closed issue keeps a Target date issue field that is already set', async () => {
+  await syncClosedIssue(issueItem(), withValue(ISSUE_TARGET_DATE_FIELD_ID));
+  assert.deepEqual(issueFields, []);
+});
+
+test('a closed issue that keeps its project Target date leaves the issue field alone', async () => {
+  await syncClosedIssue(issueItem({ targetDate: { date: '2026-01-02' } }));
+  assert.deepEqual(issueFields, []);
+});
+
 test('a closed issue missing from the project is added then given Done and a Target date', async () => {
   const updates = await syncClosedIssue({ nodes: [] });
   assert.equal(updates.length, 2);
 });
 
-const syncPrWithIssues = async (pr, issues) => {
+const syncPrWithIssues = async (pr, issues, values) => {
   const updates = [];
   const full = { id: 'P1', ...openPr, headRefName: 'fix', headRefOid: 's1', projectItems: issueItem(), ...pr, closingIssuesReferences: { nodes: issues } };
+  issueFields.length = 0;
   const github = {
+    ...issueFieldMocks(values),
     graphql: async (query, vars) => {
       if (/updateProjectV2ItemFieldValue/.test(query)) {
         updates.push(vars);
@@ -379,17 +410,27 @@ const syncPrWithIssues = async (pr, issues) => {
       }
       return { repository: { pullRequest: full }, addProjectV2ItemById: { item: { id: 'new-item' } } };
     },
-    rest: { repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
+    rest: { ...issueFieldMocks(values).rest, repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
   };
   await sync({ github, context: { eventName: 'pull_request', repo: { owner: 'o', repo: 'r' }, payload: { pull_request: { number: 1 } } }, core: { info() {} } });
   return updates.filter(({ fieldId }) => fieldId === START_DATE_FIELD_ID);
 };
-const linked = (dates) => ({ id: 'I_1', state: 'OPEN', projectItems: issueItem(dates) });
+const linked = (dates) => ({ id: 'I_1', number: 4, repository: { name: 'r2', owner: { login: 'o2' } }, state: 'OPEN', projectItems: issueItem(dates) });
 
 test('an open PR sets today as the Start date of its linked open issues', async () => {
   const [start, ...rest] = await syncPrWithIssues({}, [linked()]);
   assert.equal(rest.length, 0);
   assert.equal(start.date, today());
+});
+
+test('an open PR also sets the Start date issue field of its linked issue', async () => {
+  await syncPrWithIssues({}, [linked()]);
+  assert.deepEqual(issueFields, [{ route: 'POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', owner: 'o2', repo: 'r2', issue_number: 4, issue_field_values: [{ field_id: ISSUE_START_DATE_FIELD_ID, value: today() }] }]);
+});
+
+test('a linked issue keeps a Start date issue field that is already set', async () => {
+  await syncPrWithIssues({}, [linked()], withValue(ISSUE_START_DATE_FIELD_ID));
+  assert.deepEqual(issueFields, []);
 });
 
 test('a linked issue keeps a Start date that is already set', async () => {

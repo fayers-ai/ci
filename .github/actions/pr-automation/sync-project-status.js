@@ -6,6 +6,9 @@ const PROJECT_ID = 'PVT_kwDOFaWrSc4Bt8Y6';
 const STATUS_FIELD_ID = 'PVTSSF_lADOFaWrSc4Bt8Y6zhsDQ8w';
 const START_DATE_FIELD_ID = 'PVTF_lADOFaWrSc4Bt8Y6zhtn3tI';
 const TARGET_DATE_FIELD_ID = 'PVTF_lADOFaWrSc4Bt8Y6zhtn3tM';
+// Org issue fields of the same names. Re-derive these IDs with: gh api graphql -f query='{organization(login:"fayers-ai"){issueFields(first:20){nodes{... on IssueFieldDate{databaseId name}}}}}'
+const ISSUE_START_DATE_FIELD_ID = 50651159;
+const ISSUE_TARGET_DATE_FIELD_ID = 50651160;
 const STATUS_OPTION = {
   IN_PROGRESS: '47fc9ee4',
   REVIEW: '432b1b61',
@@ -55,7 +58,7 @@ function resolveStatus(pr, requirementsMet) {
 const DATE_VALUE = '{ ... on ProjectV2ItemFieldDateValue { date } }';
 const PROJECT_ITEM_FIELDS = `projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } startDate: fieldValueByName(name: "Start date") ${DATE_VALUE} targetDate: fieldValueByName(name: "Target date") ${DATE_VALUE} } }`;
 
-const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid ${THREADS_FIELDS} labels(first: 50) { nodes { name } } closingIssuesReferences(first: 10) { nodes { id state ${PROJECT_ITEM_FIELDS} } }`;
+const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid ${THREADS_FIELDS} labels(first: 50) { nodes { name } } closingIssuesReferences(first: 10) { nodes { id number repository { name owner { login } } state ${PROJECT_ITEM_FIELDS} } }`;
 
 async function fetchPr(github, { owner, repo, number }, extraFields = '') {
   const { repository } = await github.graphql(
@@ -109,7 +112,17 @@ async function setStatus(github, pr, optionId) {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-async function setDate(github, target, fieldId, key) {
+async function setIssueDate(github, { owner, repo, number }, fieldId) {
+  const { data: { issue_field_values: values } } = await github.rest.issues.get({ owner, repo, issue_number: number });
+  if (values?.some((value) => value.issue_field_id === fieldId && value.value)) {
+    return;
+  }
+  await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', {
+    owner, repo, issue_number: number, issue_field_values: [{ field_id: fieldId, value: today() }],
+  });
+}
+
+async function setDate(github, target, fieldId, key, issueFieldId) {
   const item = projectItem(target);
   if (item?.[key]?.date) {
     return;
@@ -131,10 +144,13 @@ async function setDate(github, target, fieldId, key) {
     }`,
     { projectId: PROJECT_ID, itemId, fieldId, date: today() }
   );
+  if (target.issue) {
+    await setIssueDate(github, target.issue, issueFieldId);
+  }
 }
 
-const setStartDate = (github, target) => setDate(github, target, START_DATE_FIELD_ID, 'startDate');
-const setTargetDate = (github, target) => setDate(github, target, TARGET_DATE_FIELD_ID, 'targetDate');
+const setStartDate = (github, target) => setDate(github, target, START_DATE_FIELD_ID, 'startDate', ISSUE_START_DATE_FIELD_ID);
+const setTargetDate = (github, target) => setDate(github, target, TARGET_DATE_FIELD_ID, 'targetDate', ISSUE_TARGET_DATE_FIELD_ID);
 
 async function findPullRequest(github, { payload, repo }) {
   if (payload.issue) {
@@ -170,7 +186,7 @@ async function syncPr(github, repo, pr, core) {
   await setStatus(github, pr, resolveStatus(pr, await hasReviewRequirements(github, repo, pr.headRefOid)));
   if (pr.state === 'OPEN') {
     for (const issue of (pr.closingIssuesReferences?.nodes ?? []).filter(({ state }) => state === 'OPEN')) {
-      await setStartDate(github, issue);
+      await setStartDate(github, { ...issue, issue: { owner: issue.repository.owner.login, repo: issue.repository.name, number: issue.number } });
     }
   }
 }
@@ -234,7 +250,7 @@ async function syncIssueStatus({ github, repo, issue, core }) {
     core.info(`No board status named ${status?.name}: skipping.`);
     return;
   }
-  const target = { id: issue.node_id, projectItems };
+  const target = { id: issue.node_id, projectItems, issue: { ...repo, number: issue.number } };
   await setStatus(github, target, option.id);
   if (option.id === STATUS_OPTION.IN_PROGRESS) {
     await setStartDate(github, target);
@@ -243,14 +259,14 @@ async function syncIssueStatus({ github, repo, issue, core }) {
   }
 }
 
-async function syncClosedIssue({ github, issue }) {
+async function syncClosedIssue({ github, repo, issue }) {
   const { issue: { projectItems } } = await github.graphql(
     `query($issueId: ID!) {
       issue: node(id: $issueId) { ... on Issue { ${PROJECT_ITEM_FIELDS} } }
     }`,
     { issueId: issue.node_id }
   );
-  const target = { id: issue.node_id, projectItems };
+  const target = { id: issue.node_id, projectItems, issue: { ...repo, number: issue.number } };
   await setStatus(github, target, STATUS_OPTION.DONE);
   await setTargetDate(github, target);
 }
@@ -262,7 +278,7 @@ async function syncIssue({ github, context: { payload, repo }, core }) {
     return;
   }
   if (action === 'closed') {
-    return syncClosedIssue({ github, issue });
+    return syncClosedIssue({ github, repo, issue });
   }
   if (action === 'transferred' && changes.new_repository.private) {
     core.info('Transferred to a private repo: skipping.');
