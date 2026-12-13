@@ -96,6 +96,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 - Scheduled runs refresh `codeowner-review` waits that Copilot answered on any head. These runs ask the needed owners when the PR still needs an owner approval.
 - Scheduled runs add each open issue missing from the project board, except bot and Dependency Dashboard issues.
+- Project board sync sets `Start date` to today on an open issue that an open PR closes, or that moves to In progress. It sets Status Done and `Target date` to today when an issue closes. It never overwrites a date that is set.
 - Callers need the `sync-shared-files.yml` updates merged for disabled-auto-merge events and scheduled recovery.
 
 ## PR events

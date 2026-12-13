@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { PROJECT_ID, findPullRequest, isBlocked, isReleasePr, resolveStatus, setStatus, sync } = require('./sync-project-status.js');
+const { PROJECT_ID, STATUS_FIELD_ID, STATUS_OPTION, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, findPullRequest, isBlocked, isReleasePr, resolveStatus, setStatus, sync } = require('./sync-project-status.js');
 
 const openPr = { state: 'OPEN', isDraft: false, reviewDecision: null };
 const reviewedAs = (...states) => ({ latestOpinionatedReviews: { nodes: states.map((state) => ({ state })) } });
@@ -172,10 +172,6 @@ test('an opened or reopened issue is added to the project without a status', asy
   }
 });
 
-test('a closed issue is not added to the project', async () => {
-  assert.equal((await syncIssueEvent({ action: 'closed', issue: { node_id: 'I_1' } })).queries.length, 0);
-});
-
 test('a bot or Dependency Dashboard issue is not added to the project', async () => {
   for (const issue of [{ user: { type: 'Bot' } }, { user: { type: 'User' }, title: 'Dependency Dashboard' }]) {
     assert.equal((await syncIssueEvent({ action: 'opened', issue: { node_id: 'I_1', ...issue } })).queries.length, 0);
@@ -195,7 +191,7 @@ const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user =
     graphql: async (query, vars) => {
       calls.push({ query, vars });
       if (/options/.test(query)) {
-        return { project: { field: { options: [{ id: 'opt-prog', name: 'In Progress' }, { id: 'opt-back', name: 'Backlog' }] } }, issue: { projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: itemOptionId } }] } } };
+        return { project: { field: { options: [{ id: STATUS_OPTION.IN_PROGRESS, name: 'In Progress' }, { id: 'opt-back', name: 'Backlog' }] } }, issue: { projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: itemOptionId } }] } } };
       }
       return {};
     },
@@ -210,9 +206,10 @@ const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user =
 };
 
 test('an issue status change sets the board status option with the same name, ignoring case', async () => {
-  const [update, ...rest] = await syncStatusChange({ name: 'In progress', category: 'started' });
+  const [update, start, ...rest] = await syncStatusChange({ name: 'In progress', category: 'started' });
   assert.equal(rest.length, 0);
-  assert.deepEqual([update.vars.itemId, update.vars.optionId], ['item', 'opt-prog']);
+  assert.equal(start.vars.fieldId, START_DATE_FIELD_ID);
+  assert.deepEqual([update.vars.itemId, update.vars.optionId], ['item', STATUS_OPTION.IN_PROGRESS]);
 });
 
 test('an issue status change uses the current issue status, not the event snapshot', async () => {
@@ -314,4 +311,71 @@ test('the dependency check writes unblocked after the other writers, and the tem
   assert.ok(at('Check the PR template') >= 0 && at('Check the PR template') < at('Label conflicting PR'));
   for (const name of ['Check dependencies', 'Check the PR template']) assert.match(actionStep(name), /!cancelled\(\)/, name);
   assert.match(actionStep('Check dependencies'), /inputs.event-name == 'repository_dispatch' && inputs.event-action == 'dependencies-recheck'/);
+});
+
+const today = () => new Date().toISOString().slice(0, 10);
+const issueItem = (dates = {}) => ({ nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: STATUS_OPTION.REVIEW }, ...dates }] });
+
+const syncClosedIssue = async (projectItems) => {
+  const updates = [];
+  const github = { graphql: async (query, vars) => {
+    if (/updateProjectV2ItemFieldValue/.test(query)) {
+      updates.push(vars);
+      return {};
+    }
+    return { issue: { projectItems }, addProjectV2ItemById: { item: { id: 'new-item' } } };
+  } };
+  const payload = { action: 'closed', issue: { node_id: 'I_1', title: 't', user: { type: 'User' } } };
+  await sync({ github, context: { eventName: 'issues', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
+  return updates;
+};
+
+test('a closed issue is set to Done with today as its Target date', async () => {
+  const [status, target, ...rest] = await syncClosedIssue(issueItem());
+  assert.equal(rest.length, 0);
+  assert.equal(status.optionId, STATUS_OPTION.DONE);
+  assert.deepEqual([target.fieldId, target.date], [TARGET_DATE_FIELD_ID, today()]);
+});
+
+test('a closed issue keeps a Target date that is already set', async () => {
+  const updates = await syncClosedIssue(issueItem({ targetDate: { date: '2026-01-02' } }));
+  assert.deepEqual(updates.map(({ fieldId }) => fieldId), [STATUS_FIELD_ID]);
+});
+
+test('a closed issue missing from the project is added then given Done and a Target date', async () => {
+  const updates = await syncClosedIssue({ nodes: [] });
+  assert.equal(updates.length, 2);
+});
+
+const syncPrWithIssues = async (pr, issues) => {
+  const updates = [];
+  const full = { id: 'P1', ...openPr, headRefName: 'fix', headRefOid: 's1', projectItems: issueItem(), ...pr, closingIssuesReferences: { nodes: issues } };
+  const github = {
+    graphql: async (query, vars) => {
+      if (/updateProjectV2ItemFieldValue/.test(query)) {
+        updates.push(vars);
+        return {};
+      }
+      return { repository: { pullRequest: full }, addProjectV2ItemById: { item: { id: 'new-item' } } };
+    },
+    rest: { repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }) } },
+  };
+  await sync({ github, context: { eventName: 'pull_request', repo: { owner: 'o', repo: 'r' }, payload: { pull_request: { number: 1 } } }, core: { info() {} } });
+  return updates.filter(({ fieldId }) => fieldId === START_DATE_FIELD_ID);
+};
+const linked = (dates) => ({ id: 'I_1', state: 'OPEN', projectItems: issueItem(dates) });
+
+test('an open PR sets today as the Start date of its linked open issues', async () => {
+  const [start, ...rest] = await syncPrWithIssues({}, [linked()]);
+  assert.equal(rest.length, 0);
+  assert.equal(start.date, today());
+});
+
+test('a linked issue keeps a Start date that is already set', async () => {
+  assert.equal((await syncPrWithIssues({}, [linked({ startDate: { date: '2026-01-02' } })])).length, 0);
+});
+
+test('a closed PR or a closed linked issue gets no Start date', async () => {
+  assert.equal((await syncPrWithIssues({ state: 'MERGED' }, [linked()])).length, 0);
+  assert.equal((await syncPrWithIssues({}, [{ ...linked(), state: 'CLOSED' }])).length, 0);
 });
