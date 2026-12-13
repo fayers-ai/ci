@@ -7,6 +7,14 @@ const { PROJECT_ID, STATUS_FIELD_ID, STATUS_OPTION, START_DATE_FIELD_ID, TARGET_
 const openPr = { state: 'OPEN', isDraft: false, reviewDecision: null };
 const reviewedAs = (...states) => ({ latestOpinionatedReviews: { nodes: states.map((state) => ({ state })) } });
 
+test('an open PR with an unresolved review thread is In Progress, even when approved', () => {
+  const unresolved = { reviewThreads: { nodes: [{ isResolved: false, isOutdated: false }] } };
+  const resolved = { reviewThreads: { nodes: [{ isResolved: true, isOutdated: false }, { isResolved: false, isOutdated: true }] } };
+  assert.equal(resolveStatus({ ...openPr, ...unresolved }), '47fc9ee4');
+  assert.equal(resolveStatus({ ...openPr, ...reviewedAs('APPROVED'), ...unresolved }, true), '47fc9ee4');
+  assert.equal(resolveStatus({ ...openPr, ...resolved }), '432b1b61');
+});
+
 test('open draft PR maps to In Progress and open ready PR to Review', () => {
   assert.equal(resolveStatus({ ...openPr, isDraft: true }), '47fc9ee4');
   assert.equal(resolveStatus(openPr), '432b1b61');
@@ -91,7 +99,7 @@ test('an empty automation token skips only its steps, then fails the job', () =>
   const fallbackSteps = envSteps.filter((step) => !gated(step));
   assert.equal(envSteps.length - fallbackSteps.length, 1);
   assert.equal(tokenSteps.length, 10);
-  assert.equal(fallbackSteps.length, 6);
+  assert.equal(fallbackSteps.length, 7);
   for (const step of tokenSteps) assert.ok(gated(step), step);
   for (const step of fallbackSteps) assert.match(step, /(removeClient|teamClient): process.env.AUTOMATION_TOKEN \? getOctokit\(process.env.AUTOMATION_TOKEN\) : github|getOctokit, token: process.env.AUTOMATION_TOKEN \}/, step);
   assert.ok(steps.findIndex((step) => step.startsWith('Codeowner review gate')) < steps.length - 1);

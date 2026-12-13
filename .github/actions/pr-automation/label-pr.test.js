@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { hasBreakingChange, labelBlocked, labelArea, matchesLabel } = require('./label-pr.js');
+const { hasBreakingChange, labelBlocked, labelThreadsOpen, labelArea, matchesLabel } = require('./label-pr.js');
 
 test('bang before colon marks breaking regardless of body', () => {
   assert.equal(hasBreakingChange('feat!: drop old api', ''), true);
@@ -25,7 +25,7 @@ test('missing body does not throw', () => {
   assert.equal(hasBreakingChange('feat: add widget', undefined), false);
 });
 
-function blockedFixture({ reviewDecision = null, reviews = [], labels = [], events = [], state = 'OPEN', createLabelError = null, existingLabel = {}, updateLabelError = null }) {
+function blockedFixture({ threads = [], reviewDecision = null, reviews = [], labels = [], events = [], state = 'OPEN', createLabelError = null, existingLabel = {}, updateLabelError = null }) {
   const calls = [];
   let created;
   const issues = {
@@ -56,6 +56,7 @@ function blockedFixture({ reviewDecision = null, reviews = [], labels = [], even
           reviewDecision,
           latestOpinionatedReviews: { nodes: reviews.map(([state, authorCanPushToRepository]) => ({ state, authorCanPushToRepository })) },
           headRefOid: 'abc',
+          reviewThreads: { nodes: threads.map(([isResolved, isOutdated]) => ({ isResolved, isOutdated })) },
           labels: { nodes: labels.map((name) => ({ name })) },
         },
       },
@@ -86,6 +87,21 @@ test('only a reviewer with push access requesting changes labels a PR without a 
     await labelBlocked({ github, context, core });
     assert.deepEqual(calls, expected, String(canPush));
   }
+});
+
+test('an unresolved, current review thread labels the PR blocked, and resolved or outdated ones do not', async () => {
+  const threadsLabelled = [['createLabel', 'blocked:threads'], ['addLabels', ['blocked:threads']]];
+  for (const [threads, expected] of [[[[true, false], [false, false]], threadsLabelled], [[[true, false], [false, true]], []]]) {
+    const f = blockedFixture({ threads });
+    await labelBlocked({ github: f.github, context: f.context, core: f.core });
+    assert.deepEqual(f.calls, expected, JSON.stringify(threads));
+  }
+});
+
+test('the threads label that automation added is removed once no thread is unresolved', async () => {
+  const f = blockedFixture({ labels: ['blocked:threads'], events: [['blocked:threads', 'github-actions[bot]']], threads: [[true, false]] });
+  await labelBlocked(f);
+  assert.deepEqual(f.calls, [['removeLabel', 'blocked:threads']]);
 });
 
 test('an open PR gets its unblocked status from its live labels', async () => {
@@ -214,4 +230,46 @@ test('checks both the any and the all block of one item, and all needs a changed
   assert.equal(matchesLabel([{ any: [{ 'changed-files': [{ 'any-glob-to-any-file': 'a/**' }] }], ...notC }], ['b/x']), false);
   assert.equal(matchesLabel([{ any: [{ 'changed-files': [{ 'any-glob-to-any-file': 'a/**' }] }], ...notC }], ['a/x']), true);
   assert.equal(matchesLabel([notC], []), false);
+});
+
+test('scheduled sweep repairs the threads label and warns when one PR fails', async () => {
+  const calls = [];
+  const warnings = [];
+  const node = (number, threads, labels) => ({
+    number,
+    labels: { nodes: labels.map((name) => ({ name })) },
+    reviewThreads: { nodes: threads.map(([isResolved, isOutdated]) => ({ isResolved, isOutdated })) },
+  });
+  const nodes = [node(1, [[false, false]], []), node(2, [[true, false]], ['blocked:threads']), node(3, [[false, false]], [])];
+  const github = {
+    graphql: async (query) => ({ repository: query.includes('pullRequests(') ? { pullRequests: { nodes, pageInfo: { hasNextPage: false } } } : { pullRequest: null } }),
+    paginate: async () => [{ event: 'labeled', label: { name: 'blocked:threads' }, actor: { login: 'github-actions[bot]' } }],
+    rest: {
+      issues: {
+        createLabel: async () => {},
+        getLabel: async ({ name }) => ({ data: { name, color: 'd73a4a', description: 'A review thread is unresolved' } }),
+        updateLabel: async () => {},
+        addLabels: async ({ issue_number, labels }) => {
+          calls.push(['add', issue_number, labels]);
+        },
+        listEvents: 'events',
+      },
+      pulls: { get: async ({ pull_number }) => {
+        if (pull_number === 3) throw new Error('boom');
+        return { data: { labels: [], head: { sha: 'abc' } } };
+      } },
+      repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }), createCommitStatus: async () => {} },
+    },
+  };
+  const removeClient = {
+    graphql: async (query, args) => {
+      if (query.startsWith('mutation')) calls.push(['dequeue', args.id]);
+      return { repository: { pullRequest: { id: `PR_${args.number}`, isInMergeQueue: args.number === 1, labels: { nodes: [] } } } };
+    },
+    rest: { issues: { removeLabel: async ({ issue_number, name }) => calls.push(['remove', issue_number, name]) } },
+  };
+  await labelThreadsOpen({ github, removeClient, context: { repo: { owner: 'o', repo: 'r' } }, core: { warning: (m) => warnings.push(m), info() {} } });
+  assert.deepEqual(calls, [['add', 1, ['blocked:threads']], ['dequeue', 'PR_1'], ['remove', 2, 'blocked:threads'], ['add', 3, ['blocked:threads']]]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /#3/);
 });

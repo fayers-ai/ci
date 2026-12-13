@@ -168,6 +168,20 @@ runs:
           const { labelBlocked } = require(`${process.env.ACTION_PATH}/label-pr.js`)
           await labelBlocked({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
 
+    - name: Label PRs with unresolved review threads
+      if: inputs.event-name == 'schedule'
+      continue-on-error: true
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        AUTOMATION_TOKEN: ${{ inputs.automation-token }}
+      with:
+        retries: 3
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const { labelThreadsOpen } = require(`${process.env.ACTION_PATH}/label-pr.js`)
+          await labelThreadsOpen({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
+
     - name: Copy the PR-only checks to the merge group
       if: inputs.event-name == 'merge_group'
       uses: actions/github-script@v9

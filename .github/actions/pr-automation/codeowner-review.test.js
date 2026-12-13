@@ -11,7 +11,7 @@ const CODEOWNERS = `*.md @${OWNER}\n/src/*/prompts/**/rules/ @${OWNER} @friend\n
 const COPILOT_RECOMMENDS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Approval recommended'];
 const COPILOT_CHANGES = { copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Changes recommended']] };
 
-function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [], localReview = 'success' }) {
+function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [], localReview = 'success', unresolvedThreads = false }) {
   reviews = [...(copilotApproved ? [COPILOT_RECOMMENDS] : []), ...reviews];
   const calls = [];
   const labelCalls = [];
@@ -22,6 +22,7 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
   const summaries = [];
   const live = { number: 7, node_id: 'n7', user: { login: author, type: authorType }, labels: labels.map((name) => ({ name })), draft, created_at: createdAt, requested_reviewers: requested.map((login) => ({ login })), requested_teams: requestedTeams.map((slug) => ({ slug })), head: { sha: 'abc', ref: branch, repo: { name: 'r', owner: { login: 'owner' } } }, base: { ref: 'main' } };
   const github = {
+    graphql: async () => ({ repository: { pullRequest: { reviewThreads: { nodes: [{ isResolved: !unresolvedThreads, isOutdated: false }] } } } }),
     paginate: async (method, params, map) => (map ? map(await method(params)) : typeof method.items === 'function' ? method.items(params) : method.items),
     rest: {
       pulls: { listFiles: { items: files.map((file) => (typeof file === 'string' ? { filename: file } : file)) }, listReviews: { items: reviews.map(([login, state, copilot, commit_id = 'abc', body = '', submitted_at = '2020-01-03T00:00:00Z'], id) => ({ id, user: { login }, state, is_copilot_code_review: copilot, commit_id, body, submitted_at })) }, listCommentsForReview: { items: copilotComments }, requestReviewers: async ({ pull_number, reviewers, team_reviewers }) => requests.push(team_reviewers ? [pull_number, reviewers, team_reviewers] : [pull_number, reviewers]), removeRequestedReviewers: async ({ pull_number, reviewers, team_reviewers }) => removals.push(team_reviewers ? [pull_number, reviewers, team_reviewers] : [pull_number, reviewers]), get: async () => ({ data: structuredClone(live) }) },
@@ -669,6 +670,14 @@ test('another collaborator approval before a push that changed the diff no longe
 test('an approved comment from a bot does not count as another approval', async () => {
   const options = { labels: ['review:maintainers'], comments: [['some-bot', 'approved', AFTER, 'Bot']], permission: 'write' };
   assert.deepEqual((await outcome(options))[0], ['pending']);
+});
+
+test('a PR with an unresolved review thread does not wait on approval, and waits again once the thread is resolved', async () => {
+  for (const [unresolvedThreads, expected] of [[true, []], [false, [['createLabel', 'pending:approval'], ['addLabels', ['pending:approval']]]]]) {
+    const f = tiered({ labels: ['review:human'], unresolvedThreads });
+    await gate(f);
+    assert.deepEqual(f.labelCalls.filter(([, name]) => String(name).includes('pending:approval')), expected, String(unresolvedThreads));
+  }
 });
 
 test('a PR with no review label gets the tier labels created and stays pending without the pending approval label', async () => {
