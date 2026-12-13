@@ -16,6 +16,8 @@ runs:
         ref: ${{ github.event.pull_request.base.sha }}
         path: .size-base
     - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        save-cache: ${{ github.ref == 'refs/heads/main' }}
     - name: Check prompts and compare sizes
       env:
         PROMPTS_ROOT: ${{ inputs.prompts-root }}
