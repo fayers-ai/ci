@@ -122,6 +122,22 @@ runs:
           const { enable } = require(`${process.env.ACTION_PATH}/auto-merge.js`)
           await enable({ github, context, core })
 
+    - name: Resume auto-merge after an owner approval
+      if: |
+        inputs.automation-token != '' &&
+        ((inputs.event-name == 'issue_comment' && github.event.issue.pull_request) || inputs.event-name == 'pull_request_review')
+      continue-on-error: true
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
+          const { resumeAutoMerge } = require(`${process.env.ACTION_PATH}/auto-merge.js`)
+          await resumeAutoMerge({ github, context, core })
+
     - name: Label breaking PR
       if: |
         inputs.event-name == 'pull_request' &&

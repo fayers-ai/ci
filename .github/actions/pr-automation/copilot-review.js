@@ -238,4 +238,4 @@ async function localReviewed({ github, context, pr, kept = false }) {
   return false;
 }
 
-module.exports = { approves, isOwnerPr, copilotApprovedOwnerPr, localReviewed, requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };
+module.exports = { HOLD_MARKER, approves, isOwnerPr, copilotApprovedOwnerPr, localReviewed, requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };
