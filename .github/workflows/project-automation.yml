@@ -28,7 +28,7 @@ jobs:
   automate:
     if: github.event_name != 'check_run' || contains(fromJSON('["failure", "timed_out"]'), github.event.check_run.conclusion)
     permissions:
-      actions: write
+      actions: read
       checks: read
       contents: read
       issues: read

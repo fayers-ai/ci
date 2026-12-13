@@ -255,13 +255,13 @@ runs:
           await labelConflicts({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
 
     - name: Cancel the other runs of a PR whose required check failed
-      if: inputs.event-name == 'check_run'
+      if: inputs.automation-token != '' && inputs.event-name == 'check_run'
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
       with:
         retries: 3
-        github-token: ${{ inputs.github-token }}
+        github-token: ${{ inputs.automation-token }}
         script: |
           const { cancelFailedRuns } = require(`${process.env.ACTION_PATH}/cancel/cancel-runs.js`)
           await cancelFailedRuns({ github, context, core })
