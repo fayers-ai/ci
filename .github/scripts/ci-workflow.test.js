@@ -19,7 +19,19 @@ test('project-automation.yml runs on a failed check run, with its own group that
   assert.match(workflow, /\n {2}check_run:\n {4}types: \[completed\]\n/);
   assert.match(workflow, /github\.event_name == 'check_run' && format\('check-run-\{0\}', github\.event\.check_run\.id\)/);
   assert.match(workflow, /\n {4}if: github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\n/);
-  assert.match(workflow, /\n {4}permissions:\n {6}actions: write\n/);
+  assert.match(workflow, /\n {4}permissions:\n {6}actions: read\n/);
+});
+
+test('pr-automation.yml asks for no permission above what project-automation.yml grants', () => {
+  const levels = { none: 0, read: 1, write: 2 };
+  const grants = (file) => {
+    const block = read('.github', 'workflows', file).match(/\n {4}permissions:\n((?: {6}[\w-]+: \w+\n)+)/)[1];
+    return Object.fromEntries([...block.matchAll(/ {6}([\w-]+): (\w+)\n/g)].map(([, name, level]) => [name, level]));
+  };
+  const caller = grants('project-automation.yml');
+  for (const [name, level] of Object.entries(grants('pr-automation.yml'))) {
+    assert.ok(levels[level] <= levels[caller[name] ?? 'none'], `${name}: ${level}`);
+  }
 });
 
 test('pr-automation.yml skips a workflow_run event of a cancelled run or a push', () => {
