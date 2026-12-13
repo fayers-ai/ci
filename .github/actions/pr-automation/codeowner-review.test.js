@@ -307,6 +307,7 @@ test('review:agent keeps its tier with a local-review success on an earlier head
   for (const [name, diffs, expected, localReview = { old: 'success' }] of [
     ['kept', { abc: KEPT_DIFF, old: KEPT_DIFF }, 'success'],
     ['changed', { abc: [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@\n+c' }], old: KEPT_DIFF }, 'pending'],
+    ['heading changed', { abc: [{ ...KEPT_DIFF[0], patch: '@@ -8 +8 @@ const added = 1\n+b' }], old: [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@ const old = 1\n+b' }] }, 'success'],
     ['never reviewed', { abc: KEPT_DIFF, old: KEPT_DIFF }, 'pending', {}],
   ]) {
     const f = tiered({ labels: ['review:agent'], activities, localReview, diffs });
@@ -433,6 +434,7 @@ test('a review on an older head does not hold when the push moved the same edit 
   for (const [name, abc, expected] of [
     ['moved', at('@@ -7,2 +7,3 @@', 'c', 'd'), 'pending'],
     ['shifted', at('@@ -9,2 +9,3 @@', 'a', 'b'), 'success'],
+    ['new section heading', at('@@ -9,2 +9,3 @@ function added()', 'a', 'b'), 'success'],
     ['final newline', [{ ...at('@@ -1,2 +1,3 @@', 'a', 'b')[0], patch: `${at('@@ -1,2 +1,3 @@', 'a', 'b')[0].patch}\n\\ No newline at end of file` }], 'pending'],
   ]) {
     const f = tiered({ labels: ['review:human'], activities: [['abc', PUSHED]], reviews: [[OWNER, 'APPROVED', false, 'old', '', AFTER]], diffs: { old: at('@@ -1,2 +1,3 @@', 'a', 'b'), abc } });
