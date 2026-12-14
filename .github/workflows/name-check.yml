@@ -19,6 +19,10 @@ on:
         description: Module whose Enum classes give the allowed members.
         type: string
         default: fai_core.capability
+      names:
+        description: 'JSON with the names and enums, as {"names": ["pi"], "enums": {"Capability": ["HOOKS"]}}. Empty reads the entry points of group.'
+        type: string
+        default: ""
 
 jobs:
   name-check:
@@ -57,10 +61,15 @@ jobs:
           if [ -f "$RUNNER_TEMP/base-allowlist.json" ]; then
             args+=(--base-allowlist "$RUNNER_TEMP/base-allowlist.json")
           fi
+          if [ -n "$NAMES" ]; then
+            printf '%s' "$NAMES" > "$RUNNER_TEMP/names.json"
+            args+=(--names "$RUNNER_TEMP/names.json")
+          fi
           uv run python "$GITHUB_WORKSPACE/workflow/.github/scripts/name-check/name_check.py" \
             --group "$GROUP" --enum-module "$ENUM_MODULE" --suffixes "$SUFFIXES" --allowlist "$ALLOWLIST" "${args[@]}"
         env:
           GROUP: ${{ inputs.group }}
+          NAMES: ${{ inputs.names }}
           ENUM_MODULE: ${{ inputs.enum-module }}
           SUFFIXES: ${{ inputs.suffixes }}
           ALLOWLIST: ${{ inputs.allowlist }}
