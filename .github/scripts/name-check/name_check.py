@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Fail on hardcoded definition names, with a per-file ratchet allowlist.
 
 Names come from fai_core.discovery.discover() when fai_core is installed
@@ -23,12 +22,12 @@ import difflib
 import enum
 import fnmatch
 import importlib
+from importlib import metadata
 import json
+from pathlib import Path
 import re
 import subprocess
 import sys
-from importlib import metadata
-from pathlib import Path
 
 TEMPLATE_SUFFIXES = (".md", ".j2", ".jinja", ".jinja2")
 DEFAULT_ENUM_MODULE = "fai_core.capability"
@@ -94,7 +93,7 @@ def discover(group, enum_module):
 
 
 def load_names(path):
-    data = json.loads(Path(path).read_text())
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     return set(data.get("names", [])), {k: set(v) for k, v in data.get("enums", {}).items()}
 
 
@@ -114,7 +113,10 @@ def count_python(text, names):
     return sum(
         1
         for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in names and id(node) not in skip
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and node.value in names
+        and id(node) not in skip
     )
 
 
@@ -133,7 +135,7 @@ def count_template(text, enums):
 
 
 def tracked_files(root):
-    result = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=False)
     if result.returncode == 0:
         return sorted(result.stdout.splitlines())
     return sorted(str(p.relative_to(root)) for p in Path(root).rglob("*") if p.is_file() and ".git" not in p.parts)
@@ -194,11 +196,17 @@ def main(argv=None):
     parser.add_argument("--group", default=DEFAULT_GROUP, help="Entry point group of the definitions.")
     parser.add_argument("--allowlist", default=".github/name-check-allowlist.json")
     parser.add_argument("--exclude", action="append", default=[], help="Glob of files to skip.")
-    parser.add_argument("--enum-module", default=DEFAULT_ENUM_MODULE, help="Module whose Enum classes give the members.")
-    parser.add_argument("--suffixes", default=",".join(TEMPLATE_SUFFIXES), help="Comma-separated template file suffixes.")
+    parser.add_argument(
+        "--enum-module", default=DEFAULT_ENUM_MODULE, help="Module whose Enum classes give the members."
+    )
+    parser.add_argument(
+        "--suffixes", default=",".join(TEMPLATE_SUFFIXES), help="Comma-separated template file suffixes."
+    )
     parser.add_argument("--base-allowlist", help="Allowlist of the base branch. Fail when a count is higher here.")
     parser.add_argument("--update", action="store_true", help="Lower the allowlist to the current counts.")
-    parser.add_argument("--force-raise", action="store_true", help="Let --update raise counts, for the first allowlist.")
+    parser.add_argument(
+        "--force-raise", action="store_true", help="Let --update raise counts, for the first allowlist."
+    )
     args = parser.parse_args(argv)
 
     if args.names:
@@ -222,11 +230,15 @@ def main(argv=None):
     allowed = json.loads(allow_path.read_text(encoding="utf-8")) if allow_path.exists() else {}
 
     if args.update:
-        up = [] if args.force_raise else [
-            f"{rel}: {n} hardcoded name(s), allowed {allowed.get(rel, 0)}. --update cannot raise a count."
-            for rel, n in sorted(counts.items())
-            if n > allowed.get(rel, 0)
-        ]
+        up = (
+            []
+            if args.force_raise
+            else [
+                f"{rel}: {n} hardcoded name(s), allowed {allowed.get(rel, 0)}. --update cannot raise a count."
+                for rel, n in sorted(counts.items())
+                if n > allowed.get(rel, 0)
+            ]
+        )
         problems += up
         if not up:
             allow_path.parent.mkdir(parents=True, exist_ok=True)

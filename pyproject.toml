@@ -1,0 +1,40 @@
+[project]
+name = "ci"
+version = "0.0.0"
+description = "Shared CI workflows and actions"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend = ".venv/.fayers-configs/ruff/pyproject.toml"
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+fayers-configs = { git = "https://github.com/alexfayers/fayers-configs" }
+
+[dependency-groups]
+dev = ["fayers-configs", "ruff>=0.11"]
+
+[tool.ruff.lint]
+extend-select = ["C901"]
+extend-ignore = [
+    "D",                                         # pydocstyle - we use Google docstrings selectively
+    "ANN",                                       # flake8-annotations - the script is untyped
+    "missing-trailing-comma",                    # trailing comma - conflicts with ruff format
+    "single-line-implicit-string-concatenation", # single line implicit string concat - conflicts with ruff format
+    "docstring-missing-returns",                # docstrings state the return in prose
+]
+
+[tool.ruff.lint.per-file-ignores]
+".github/scripts/name-check/name_check.py" = [
+    "print",                                 # command-line tool that reports on stdout and stderr
+    "import-outside-top-level",              # fai_core is an optional dependency of the caller
+    "start-process-with-partial-path",       # git is resolved from PATH, as in every caller
+    "complex-structure",                     # discover() reads two sources in one linear pass
+    "too-many-branches",                     # discover() reads two sources in one linear pass
+    "implicit-namespace-package",            # standalone script, run by path and not imported
+]

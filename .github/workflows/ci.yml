@@ -60,6 +60,9 @@ jobs:
         env:
           BIOME_VERSION: ${{ steps.biome.outputs.version }}
         run: npx --yes "@biomejs/biome@$BIOME_VERSION" check --error-on-warnings
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Run ruff
+        run: uv run --locked ruff check .github && uv run --locked ruff format --check .github
       - uses: ./.github/actions/repo-refs
         with:
           repository: ${{ github.repository }}
