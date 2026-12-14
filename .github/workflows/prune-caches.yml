@@ -1,0 +1,43 @@
+name: Prune caches
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: repos
+        run: echo "repos=$(jq -r '[.repos[].repo, .ci] | join(",")' .github/repos.json)" >> "$GITHUB_OUTPUT"
+      - id: app
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.RELEASER_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.RELEASER_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.repos.outputs.repos }}
+      - name: Delete the caches of pull request and merge queue refs
+        shell: bash
+        run: |
+          for repo in $(jq -r '[.repos[].repo, .ci] | .[]' .github/repos.json); do
+            full="$OWNER/$repo"
+            default=$(gh api "repos/$full" --jq .default_branch)
+            gh api --paginate "repos/$full/actions/caches?per_page=100" --jq '.actions_caches[] | [.id, .ref] | @tsv' |
+              while IFS=$'\t' read -r id ref; do
+                [ "$ref" = "refs/heads/$default" ] && continue
+                gh api -X DELETE "repos/$full/actions/caches/$id" --silent
+                echo "Deleted $full cache $id of $ref"
+              done
+          done
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
