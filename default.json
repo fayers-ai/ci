@@ -25,6 +25,17 @@
         "\"npm:(?<depName>(?:@[^\"@/]+/)?[^\"@/]+)@(?<currentValue>[^\"]+)\""
       ],
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)biome\\.jsonc?$/"
+      ],
+      "matchStrings": [
+        "\"https://biomejs\\.dev/schemas/(?<currentValue>[^/\"]+)/schema\\.json\""
+      ],
+      "datasourceTemplate": "npm",
+      "depNameTemplate": "@biomejs/biome"
     }
   ],
   "packageRules": [
@@ -47,6 +58,13 @@
       "addLabels": [
         "needs-review"
       ]
+    },
+    {
+      "matchPackageNames": [
+        "@biomejs/biome"
+      ],
+      "groupName": "biome",
+      "groupSlug": "biome"
     },
     {
       "matchPackageNames": [
