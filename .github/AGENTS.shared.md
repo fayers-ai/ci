@@ -23,3 +23,7 @@ This file is a copy from [fayers-ai/ci](https://github.com/fayers-ai/ci/blob/mai
 ## UI
 
 - A user action in a UI gets immediate visible feedback, such as a pending state, a spinner or a changed control.
+
+## Design
+
+- Before a change to how the fai tools work together, read the [fai design README](https://github.com/fayers-ai/prompts/blob/main/docs/design/fai/README.md).
