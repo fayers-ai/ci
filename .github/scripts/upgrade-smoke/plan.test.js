@@ -50,16 +50,16 @@ test('a release merge group runs both jobs', () => {
   assert.strictEqual(plan({ event: 'merge_group', commits: ['chore(main): release 1.2.0'], trees: { group: 't', pr: 't' } }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a merge group whose tree matches its PR head runs neither job', () => {
-  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' } }), 'ubuntu=false\nmacos=false\n');
+test('a merge group whose tree matches its PR head runs macOS only', () => {
+  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' } }), 'ubuntu=false\nmacos=true\n');
 });
 
-test('a merge group whose tree differs from its PR head runs Ubuntu only', () => {
-  assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=false\n');
+test('a merge group whose tree differs from its PR head runs both jobs', () => {
+  assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a merge group whose PR head cannot be read runs Ubuntu only', () => {
-  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=false\n');
+test('a merge group whose PR head cannot be read runs both jobs', () => {
+  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=true\n');
 });
 
 test('a PR runs macOS on a changed macos-test line or recipe header, not a recipe body', () => {
