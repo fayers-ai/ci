@@ -18,10 +18,12 @@ function renderFiles(repo, sharedRoot = process.env.SHARED_ROOT ?? ROOT) {
     .filter(({ to = '', replace = {}, 'to-ci': toCi = false }) => (repo !== ci || toCi) && [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
     .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false, source = 'ci' }) => ({
       to: fill(to),
+      from,
+      source,
       content: Object.entries(replace).reduce((text, [old, value]) => text.replaceAll(old, fill(value)), readFrom(source === 'shared' ? sharedRoot : ROOT, from)),
       keepCallerInputs,
     }))
-    .concat(repo === ci ? [] : [{ to: '.github/workflows/copilot-setup-steps.yml', content: copilotSetupSteps(readOwn('templates/copilot-setup-steps.yml'), registry, repo), keepCallerInputs: false }]);
+    .concat(repo === ci ? [] : [{ to: '.github/workflows/copilot-setup-steps.yml', content: copilotSetupSteps(readOwn('templates/copilot-setup-steps.yml'), registry, repo), keepCallerInputs: false, from: 'templates/copilot-setup-steps.yml', source: 'ci' }]);
 }
 
 function sync(target, repo) {

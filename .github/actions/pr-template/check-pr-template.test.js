@@ -6,7 +6,7 @@ const { parseTemplateSections, findBodyIssues } = require('../../scripts/pr-body
 const { check } = require('./check-pr-template.js');
 const { renderFiles } = require('../../scripts/shared-files.js');
 const { sharedRootFixture } = require('../../scripts/fixture/shared-root.js');
-const { owner: OWNER, ci: CI, repos: REPOS } = require('../../repos.json');
+const { owner: OWNER, ci: CI, shared: SHARED, repos: REPOS } = require('../../repos.json');
 
 const TEMPLATE = `## Summary
 
@@ -299,7 +299,7 @@ test(`check fails a PR whose shared PR body files differ from the ${CI} copies`,
   });
 
   assert.equal(failures.length, 1);
-  assert.match(failures[0], new RegExp(`"\\.github\\/PULL_REQUEST_TEMPLATE\\.md" does not match the ${CI} copy`));
+  assert.match(failures[0], new RegExp(`"\\.github\\/PULL_REQUEST_TEMPLATE\\.md" does not match the ${SHARED} copy`));
   assert.match(failures[0], new RegExp(`"\\.github\\/pr-body\\.json" does not match the ${CI} copy`));
   assert.doesNotMatch(failures[0], /pr-body\.js"/);
 });
@@ -344,7 +344,19 @@ test('check fails a PR that deletes or renames a shared file', async () => {
 
   assert.equal(failures.length, 1);
   assert.match(failures[0], new RegExp(`"\\.github\\/pr-body\\.json" is deleted, but ${CI} shares it`));
-  assert.match(failures[0], new RegExp(`"\\.github\\/AGENTS\\.shared\\.md" is deleted, but ${CI} shares it`));
+  assert.match(failures[0], new RegExp(`"\\.github\\/AGENTS\\.shared\\.md" is deleted, but ${SHARED} shares it`));
+});
+
+test('check names the source repo and file for a shared-source copy', async () => {
+  const failures = [];
+  await runCheck({
+    files: [{ filename: '.github/PULL_REQUEST_TEMPLATE.md' }, { filename: '.github/pr-body.json', status: 'removed' }],
+    copies: { '.github/PULL_REQUEST_TEMPLATE.md': '## What\n' },
+    core: { setFailed: (message) => failures.push(message) },
+  });
+
+  assert.match(failures[0], new RegExp(`does not match the ${SHARED} copy\\. Edit "\\.github\\/PULL_REQUEST_TEMPLATE\\.md" in o\\/${SHARED}, not this copy`));
+  assert.match(failures[0], new RegExp(`is deleted, but ${CI} shares it\\. Edit "\\.github\\/pr-body\\.json" in o\\/${CI}, not this copy`));
 });
 
 test('check rejects when reading the PR copy fails for a reason other than a missing file', async () => {
@@ -365,6 +377,6 @@ test('check fails a PR whose copy differs from the shared file rendered for its 
   });
 
   assert.equal(failures.length, 1);
-  assert.match(failures[0], new RegExp(`"release-please-config\\.json" does not match the ${CI} copy`));
+  assert.match(failures[0], new RegExp(`"release-please-config\\.json" does not match the ${SHARED} copy`));
   assert.doesNotMatch(failures[0], /project-automation/);
 });
