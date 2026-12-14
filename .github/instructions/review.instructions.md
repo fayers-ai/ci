@@ -109,6 +109,8 @@ excludeAgent: "cloud-agent"
 - Flag a test tied to live external state, such as dates, registries or service status.
 - Flag one test per item of a repeated case. One representative test covers the behaviour.
 - Flag new tests in a pure refactor. A refactor relies on the existing tests.
+- Flag a tautological test as a finding to fix. It asserts a constant, restates the literal values or structure the code declares, or asserts only what a mock returns, so it cannot fail unless someone edits that value.
+- Flag a tautological comment or docstring as a finding to fix. It only restates the code, its name or its declared values.
 - Flag a new test that asserts nothing new or cannot fail. Suggest removing it.
 
 ## Public safety
