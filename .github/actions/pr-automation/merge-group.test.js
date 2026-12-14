@@ -5,7 +5,7 @@ const { syncLabel, CHANGES_REQUESTED_LABEL } = require('./label-pr.js');
 
 const REQUIRED = ['test', 'ci / pr-template-check', 'check-dependencies / check-dependencies', 'codeowner-review', 'up-to-date', 'unblocked'];
 
-async function run(headRef, { labels = [], headStatuses = [], headRuns = [], getPr } = {}) {
+async function run(headRef, { labels = [], headStatuses = [], headRuns = [], getPr, removeClient } = {}) {
   const statuses = [];
   const github = {
     paginate: async (endpoint, options) => endpoint === 'statuses' ? (options.ref === 'head' ? headStatuses : []) : endpoint === 'rules'
@@ -22,7 +22,7 @@ async function run(headRef, { labels = [], headStatuses = [], headRuns = [], get
     },
   };
   const context = { repo: { owner: 'o', repo: 'r' }, payload: { merge_group: { head_ref: headRef, head_sha: 'group' } } };
-  await passMergeGroup({ github, context, core: { info: () => {} } });
+  await passMergeGroup({ github, removeClient: removeClient ?? queueClient(false, [], { labels }), context, core: { info: () => {} } });
   return Object.fromEntries(statuses.map(([sha, name, state]) => [`${sha} ${name}`, state]));
 }
 
@@ -40,6 +40,14 @@ test('a merge group copies the PR head state of each required PR-only check', as
     headStatuses: [{ context: 'codeowner-review', state: 'pending' }],
     headRuns: [{ id: 1, name: 'ci / pr-template-check', status: 'completed', conclusion: 'success' }, { id: 3, name: 'ci / pr-template-check', status: 'completed', conclusion: 'failure' }],
   }), { 'group ci / pr-template-check': 'failure', 'group check-dependencies / check-dependencies': 'failure', 'group codeowner-review': 'pending', 'group up-to-date': 'success', 'group unblocked': 'success' });
+});
+
+test('a merge group whose PR has a blocked label removes it from the merge queue with the automation client', async () => {
+  for (const [labels, expected] of [[['blocked:checks'], [['read', 7], ['dequeuePullRequest', 'PR_1']]], [['area'], [['read', 7]]]]) {
+    const calls = [];
+    await run(QUEUE_REF, { labels, removeClient: queueClient(true, calls, { labels }) });
+    assert.deepEqual(calls, expected);
+  }
 });
 
 test('a merge group whose PR cannot be read gets no passing status', async () => {

@@ -75,7 +75,6 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - id: ci-bot
-        if: github.event_name != 'merge_group'
         uses: fayers-ai/ci/.github/actions/app-token@main
         with:
           client-id: ${{ secrets.APP_CLIENT_ID }}
@@ -99,7 +98,7 @@ jobs:
           owner: ${{ github.repository_owner }}
       - uses: fayers-ai/ci/.github/actions/pr-automation@main
         with:
-          automation-token: ${{ github.event_name == 'merge_group' && github.token || steps.ci-bot.outputs.token }}
+          automation-token: ${{ steps.ci-bot.outputs.token }}
           dependencies-token: ${{ steps.ci-bot-org.outputs.token }}
           github-token: ${{ github.token }}
           project: ${{ inputs.project }}
