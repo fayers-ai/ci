@@ -104,7 +104,7 @@ test('a failed replay warns and the sweep goes on', async () => {
 test('the org token is minted only for a closed or reopened event, or a sweep that found a PR whose dependents need a recheck', () => {
   const workflow = read('.github', 'workflows', 'pr-automation.yml');
   const org = workflow.match(/- id: ci-bot-org\n {8}if: (.*)\n/)[1];
-  assert.equal(org, `(contains(fromJSON('["issues", "pull_request"]'), steps.event.outputs.name) && contains(fromJSON('["closed", "reopened"]'), steps.event.outputs.action)) || steps.missed.outputs.recheck == 'true'`);
+  assert.equal(org, `(contains(fromJSON('["issues", "pull_request"]'), steps.event.outputs.name) && contains(fromJSON('["closed", "reopened"]'), steps.event.outputs.action)) || steps.event.outputs.reopened == 'true' || steps.missed.outputs.recheck == 'true'`);
   assert.match(workflow, /- id: missed\n {8}if: steps.ci-bot.outputs.token != '' && contains\(fromJSON\('\["push", "schedule"\]'\), steps.event.outputs.name\)\n {8}uses: fayers-ai\/ci\/.github\/actions\/closed-sweep@main\n {8}with:\n {10}github-token: \$\{\{ steps.ci-bot.outputs.token \}\}\n/);
   assert.ok(workflow.indexOf('- id: ci-bot\n') < workflow.indexOf('- id: missed'));
   assert.match(read('.github', 'actions', 'closed-sweep', 'action.yml'), /- name: Find missed closed events\n {6}id: find\n {6}continue-on-error: true\n/);

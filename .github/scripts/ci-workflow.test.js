@@ -20,7 +20,7 @@ test('project-automation.yml runs on a failed check run, with its own group that
   const workflow = read('.github', 'workflows', 'project-automation.yml');
   assert.match(workflow, /\n {2}check_run:\n {4}types: \[completed\]\n/);
   assert.match(workflow, /github\.event_name == 'check_run' && format\('check-run-\{0\}', github\.event\.check_run\.id\)/);
-  assert.match(workflow, /\n {4}if: github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\n/);
+  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\)\n/);
   assert.match(workflow, /\n {4}permissions:\n {6}actions: read\n/);
 });
 
@@ -242,7 +242,7 @@ test('hide-outdated-copilot-reviews.yml resolves outdated Copilot threads after 
 
 test('the size comment caller and project automation start no run for a merge queue or push-to-main CI completion', () => {
   assert.match(read('templates', 'workflows', 'size-comment.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI\]\n {4}types: \[completed\]\n {4}branches-ignore: \[main, 'gh-readonly-queue\/\*\*'\]\n/);
-  assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event, PR review, Copilot\]\n {4}types: \[completed\]\n {4}branches-ignore: \['gh-readonly-queue\/\*\*'\]\n/);
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event, PR review, Copilot\]\n {4}types: \[requested, completed\]\n {4}branches-ignore: \['gh-readonly-queue\/\*\*'\]\n/);
 });
 
 test('ci.yml skips the test job for a tree the merge queue already tested', () => {

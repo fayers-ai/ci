@@ -14,6 +14,9 @@ outputs:
   number:
     description: The PR or issue number, when the event has one.
     value: ${{ steps.load.outputs.number }}
+  reopened:
+    description: Whether a reconcile event is for a PR that the automation status last recorded as closed.
+    value: ${{ steps.load.outputs.reopened }}
 runs:
   using: composite
   steps:
