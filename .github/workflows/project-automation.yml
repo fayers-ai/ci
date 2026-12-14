@@ -8,7 +8,7 @@ on:
   issues:
     types: [opened, closed, reopened, transferred, status_changed]
   workflow_run:
-    workflows: [CI, PR event, PR review, Copilot]
+    workflows: [CI, PR event, PR review]
     types: [requested, completed]
     branches-ignore: ['gh-readonly-queue/**']
   check_run:
