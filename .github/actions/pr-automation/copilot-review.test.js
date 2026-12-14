@@ -15,7 +15,7 @@ function holdFixture({ autoMerge = true, reviews = [], inline = [], issueComment
     },
     rest: {
       pulls: {
-        listReviews: { items: reviews.map(([id, state, body]) => ({ id, state, body, user: { login: 'copilot-pull-request-reviewer[bot]' }, is_copilot_code_review: true })) },
+        listReviews: { items: reviews.map(([id, state, body, commit_id = 'abc']) => ({ id, state, body, commit_id, user: { login: 'copilot-pull-request-reviewer[bot]' }, is_copilot_code_review: true })) },
         listReviewComments: { items: inline.map((login) => ({ user: { login } })) },
       },
       issues: {
@@ -42,6 +42,8 @@ test('a COMMENTED Copilot review recommending approval keeps auto-merge', hold({
 test('a review already held is not held again', hold({ reviews: [[5, 'COMMENTED']], issueComments: ['<!-- copilot-review-hold:5 -->\nheld'] }, []));
 test('a PR without auto-merge is left alone', hold({ autoMerge: false, reviews: [[5, 'COMMENTED']] }, []));
 test('only the latest Copilot review counts', hold({ reviews: [[4, 'COMMENTED'], [5, 'APPROVED']] }, []));
+test('a dismissed Copilot review keeps auto-merge', hold({ reviews: [[5, 'DISMISSED', '### \u{1F7E2} Approved']] }, []));
+test('a Copilot review of an older head keeps auto-merge', hold({ reviews: [[5, 'COMMENTED', '', 'old']] }, []));
 
 test('a failed disable only warns and posts no comment', async () => {
   const f = holdFixture({ reviews: [[5, 'COMMENTED']], graphqlError: 'denied' });

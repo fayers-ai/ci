@@ -98,7 +98,7 @@ async function holdAutoMerge({ github, context, core }) {
   }
   const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
   const review = reviews.filter(isCopilotReview).at(-1);
-  if (!review || review.state === 'APPROVED' || APPROVAL_RECOMMENDED.test(review.body)) {
+  if (!review || review.commit_id !== pr.head.sha || review.state === 'DISMISSED' || approves(review)) {
     return;
   }
   const comments = await github.paginate(github.rest.pulls.listReviewComments, { ...context.repo, pull_number: pr.number, per_page: 100 });
