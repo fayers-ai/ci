@@ -10,7 +10,7 @@ const MARKER = `<!-- ${STATUS_CONTEXT} -->`;
 const YAPPY_MARKER = '<!-- pr-yappy-check -->';
 const { SHARED_FILES_BRANCH, RELEASE_BRANCH } = require('../../scripts/constants.js');
 const SKIPPED_BRANCHES = new Set([SHARED_FILES_BRANCH, RELEASE_BRANCH]);
-const { ci: CANONICAL_REPO } = require('../../repos.json');
+const { ci: CI_REPO, shared: SHARED_REPO } = require('../../repos.json');
 const CANONICAL_ROOT = path.join(__dirname, '..', '..', '..');
 const TEST_FILE = /(^|\/)(tests?|__tests__)\/|(^|\/)test_[^/]*$|[._-]tests?\.[^/]+$/;
 
@@ -104,14 +104,16 @@ async function findSharedFileIssues(github, context, files) {
   };
   const issues = [];
   for (const file of renderFiles(context.repo.repo)) {
+    const sourceRepo = file.source === 'shared' ? SHARED_REPO : CI_REPO;
+    const hint = `Edit "${file.from}" in ${context.repo.owner}/${sourceRepo}, not this copy.`;
     if (deleted.has(file.to)) {
-      issues.push(`"${file.to}" is deleted, but ${CANONICAL_REPO} shares it`);
+      issues.push(`"${file.to}" is deleted, but ${sourceRepo} shares it. ${hint}`);
       continue;
     }
     if (!changed.has(file.to)) continue;
     const copy = await read(file.to);
     if (copy !== null && !matches(copy, file)) {
-      issues.push(`"${file.to}" does not match the ${CANONICAL_REPO} copy`);
+      issues.push(`"${file.to}" does not match the ${sourceRepo} copy. ${hint}`);
     }
   }
   return issues;
