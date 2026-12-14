@@ -306,3 +306,9 @@ test('the inline PR event job has the automate job permissions, group and inputs
   for (const line of defaults.trim().split('\n')) assert.ok(inline.includes(`            ${line}\n`), line);
   assert.ok(inline.includes('review-team: maintainers'));
 });
+
+test('the gate steps match the real Copilot code review run name', () => {
+  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
+  assert.ok(action.includes('"Running Copilot Code Review"'));
+  assert.ok(!/"PR review", "Copilot"|"CI", "PR review", "Copilot"/.test(action));
+});

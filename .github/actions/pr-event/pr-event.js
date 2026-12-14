@@ -10,7 +10,7 @@ const REVIEW_ACTIONS = ['submitted', 'dismissed'];
 const EVENT_ACTIONS = { pull_request: PR_ACTIONS, pull_request_review: REVIEW_ACTIONS };
 const RECORD_FIELDS = { label: ['name'], requested_reviewer: ['login', 'type'], requested_team: ['slug'] };
 // CI and Copilot runs reconcile their PR, since they run from main and so cover the edges a PR event run records.
-const RECONCILE_WORKFLOWS = ['CI', 'Copilot'];
+const RECONCILE_WORKFLOWS = ['CI', 'Running Copilot Code Review'];
 const STATUS_CONTEXT = 'automation';
 const REASON = /^[A-Za-z_]{1,40}$/;
 const EVENT_FILE = () => path.join(process.env.RUNNER_TEMP ?? '', 'pr-event.json');

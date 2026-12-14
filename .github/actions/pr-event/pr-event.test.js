@@ -283,7 +283,7 @@ test('a CI run of a head with no automation status reconciles it and records the
 });
 
 test('a Copilot run reconciles too, finding the PR from the head commit when the run lists none', async () => {
-  const s = reconcileSetup({ name: 'Copilot', pulls: [], associated: [{ number: 7, state: 'open', head: HEAD }, { number: 8, state: 'open', head: { sha: 'abc', repo: { full_name: 'other/x' } } }] });
+  const s = reconcileSetup({ name: 'Running Copilot Code Review', pulls: [], associated: [{ number: 7, state: 'open', head: HEAD }, { number: 8, state: 'open', head: { sha: 'abc', repo: { full_name: 'other/x' } } }] });
   await s.run();
   assert.equal(s.outputs.action, 'reconcile');
   assert.equal(s.outputs.number, '7');
