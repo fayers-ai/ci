@@ -6,7 +6,7 @@ const { deleteClosedBranch } = require('./delete-branch.js');
 
 const SWEEP_WINDOW_MS = 2 * 60 * 60 * 1000;
 /** A PR closed this recently may still have its live closed event run in flight. */
-const CLOSED_GRACE_MS = 10 * 60 * 1000;
+const CLOSED_GRACE_MS = 0;
 
 const notDone = (pr) => pr.projectItems.nodes.some(({ project, fieldValueByName }) => project.id === PROJECT_ID && fieldValueByName?.optionId !== STATUS_OPTION.DONE);
 const hasStateLabel = (pr) => pr.labels.some(({ name }) => STATE_LABELS.includes(name));

@@ -3,7 +3,7 @@ run-name: ${{ github.event.action == 'review_requested' && format('review-reques
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, converted_to_draft, edited, closed, synchronize, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued, review_requested, review_request_removed]
+    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, dequeued]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -36,20 +36,10 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
           fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
-      - id: ci-bot-org
-        if: github.event.pull_request.head.repo.full_name == github.repository && github.event_name == 'pull_request' && contains(fromJSON('["closed", "reopened"]'), github.event.action)
-        uses: fayers-ai/ci/.github/actions/app-token@main
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
-          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
       - if: github.event.pull_request.head.repo.full_name == github.repository
         uses: fayers-ai/ci/.github/actions/pr-automation@main
         with:
           automation-token: ${{ steps.ci-bot.outputs.token }}
-          dependencies-token: ${{ steps.ci-bot-org.outputs.token }}
           github-token: ${{ github.token }}
           project: true
           review-owners: |
