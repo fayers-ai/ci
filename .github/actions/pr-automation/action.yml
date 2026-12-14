@@ -359,7 +359,7 @@ runs:
           await check({ github, context, core, getOctokit, token: process.env.AUTOMATION_TOKEN })
 
     - name: Hold auto-merge on a Copilot review without approval
-      if: inputs.automation-token != '' && (steps.wait-copilot.outputs.reviewed == 'true' || (contains(fromJSON('["workflow_run", "pull_request"]'), inputs.event-name) && github.event_name == 'workflow_run' && contains(fromJSON('["PR review", "Copilot"]'), github.event.workflow_run.name)))
+      if: inputs.automation-token != '' && (steps.wait-copilot.outputs.reviewed == 'true' || inputs.event-name == 'pull_request_review' || (contains(fromJSON('["workflow_run", "pull_request"]'), inputs.event-name) && github.event_name == 'workflow_run' && contains(fromJSON('["PR review", "Copilot"]'), github.event.workflow_run.name)))
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -380,6 +380,7 @@ runs:
         inputs.event-name == 'issues' ||
         (inputs.event-name == 'issue_comment' && github.event.issue.pull_request) ||
         inputs.event-name == 'pull_request' ||
+        inputs.event-name == 'pull_request_review' ||
         (inputs.event-name == 'workflow_run' && contains(fromJSON('["CI", "PR review", "Copilot"]'), github.event.workflow_run.name)))
       uses: actions/github-script@v9
       env:

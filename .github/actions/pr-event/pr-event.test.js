@@ -157,33 +157,58 @@ test('apply swaps in the saved event and leaves the context alone without one', 
   assert.deepEqual(context, { eventName: 'pull_request', payload: { action: 'opened' } });
 });
 
-test('the PR event workflow records every action project automation handles and holds no secrets', () => {
+test('the PR event workflow records a fork run with no secrets and runs a same-repo run inline', () => {
   const workflow = read('.github', 'workflows', 'pr-event.yml');
   assert.ok(workflow.startsWith(`name: ${PR_EVENT_WORKFLOW}\n`));
   assert.ok(workflow.includes(`    types: [${PR_ACTIONS.join(', ')}]\n`));
+  assert.ok(workflow.includes('\n  pull_request_review:\n    types: [submitted, dismissed]\n'));
   assert.match(workflow, /\npermissions: \{\}\n/);
-  assert.doesNotMatch(workflow, /secrets\.|checkout/);
-  const lines = workflow.split('\n');
-  const start = lines.findIndex((line) => /^ +run: /.test(line));
-  const indent = lines[start].search(/\S/);
-  const end = lines.findIndex((line, i) => i > start && line.trim() && line.search(/\S/) <= indent);
-  const block = lines.slice(start, end < 0 ? undefined : end);
-  assert.ok(block.length > 1);
-  for (const line of block) assert.doesNotMatch(line, /\$\{\{/, line);
-  assert.match(read('.github', 'actions', 'pr-event', 'action.yml'), /if: [^\n]*github\.event\.workflow_run\.event == 'pull_request'/);
+  assert.doesNotMatch(workflow, /pull_request_target|checkout/);
+  assert.doesNotMatch(workflow, /\n {4}if: /, 'a skipped job still adds a check');
+  const steps = workflow.split('\n      - ').slice(1);
+  const same = 'github.event.pull_request.head.repo.full_name == github.repository';
+  const fork = 'github.event.pull_request.head.repo.full_name != github.repository';
+  assert.ok(steps.length > 3);
+  for (const step of steps) {
+    assert.ok(step.includes(`if: ${same}`) || step.includes(`if: ${fork}`), step);
+    if (step.includes(fork)) assert.doesNotMatch(step, /secrets\.|\$\{\{ (?!github\.event\.pull_request\.head)/, step);
+  }
+  const record = steps.find((step) => step.includes('jq '));
+  assert.ok(record.includes('GITHUB_EVENT_NAME'));
+  assert.match(read('.github', 'actions', 'pr-event', 'action.yml'), /if: [^\n]*github\.event\.workflow_run\.event\b/);
   const automation = read('.github', 'workflows', 'project-automation.yml');
   assert.match(automation, new RegExp(`workflows: \\[[^\\]]*${PR_EVENT_WORKFLOW}[^\\]]*\\]`));
   assert.ok(JSON.parse(read('.github', 'shared-files.json')).some(({ from }) => from === '.github/workflows/pr-event.yml'));
 });
 
-test('a same-repo PR event run shares the PR number group, and a fork, review request or dequeue run gets its own', () => {
+test('a recorded review becomes a pull_request_review event, and a review record needs a review action', async () => {
+  const s = setup({ event: { event: 'pull_request_review', number: 7, action: 'submitted' }, run: { event: 'pull_request_review' } });
+  await s.run();
+  assert.deepEqual(s.outputs, { name: 'pull_request_review', action: 'submitted', number: '7' });
+  assert.equal(saved(s.file).eventName, 'pull_request_review');
+  const bad = setup({ event: { event: 'pull_request_review', number: 7, action: 'labeled' }, run: { event: 'pull_request_review' } });
+  await bad.run();
+  assert.equal(bad.outputs.name, 'skipped');
+  const mixed = setup({ event: { number: 7, action: 'opened' }, run: { event: 'pull_request_review' } });
+  await mixed.run();
+  assert.equal(mixed.outputs.name, 'skipped');
+});
+
+test('pr-automation hears a recorded or inline review where it heard the PR review relay', () => {
+  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
+  for (const step of ['Hold auto-merge on a Copilot review without approval', 'Sync project status']) {
+    const block = action.split('    - name: ').find((text) => text.startsWith(step));
+    assert.match(block, /inputs\.event-name == 'pull_request_review'/, step);
+  }
+});
+
+test('a PR event run gets its own group, and a same-repo one is skipped', () => {
   const group = read('.github', 'workflows', 'project-automation.yml').match(/^ {2}group: (.*)$/m)[1];
   const title = 'github.event.workflow_run.display_title';
   const prEvent = `github.event.workflow_run.path == '${PR_EVENT_PATH}'`;
   const sameRepo = `${prEvent} && github.event.workflow_run.head_repository.full_name == github.repository && !startsWith(${title}, 'review-requested-') && !startsWith(${title}, 'dequeued-') && ${title} ||`;
-  assert.ok(group.includes(sameRepo), group);
+  assert.ok(!group.includes(sameRepo), group);
   assert.ok(group.includes(`${prEvent} && format('pr-event-{0}-{1}', github.event.workflow_run.head_repository.full_name, ${title}) ||`), group);
-  assert.ok(group.indexOf(sameRepo) < group.indexOf("format('pr-event-"), group);
   assert.doesNotMatch(group.split("format('run-")[0], /pull_requests\[0\]/);
   assert.ok(read('.github', 'workflows', 'pr-event.yml').includes("format('dequeued-{0}-{1}', github.event.pull_request.number, github.run_id)"));
   const cancel = read('.github', 'workflows', 'project-automation.yml').match(/^ {2}cancel-in-progress: (.*)$/m)[1];

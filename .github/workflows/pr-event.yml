@@ -4,17 +4,71 @@ run-name: ${{ github.event.action == 'review_requested' && format('review-reques
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, converted_to_draft, edited, closed, synchronize, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued, review_requested, review_request_removed]
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions: {}
 
 jobs:
   record:
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-${{ github.repository }}-${{ github.event.pull_request.number }}
+      queue: max
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: write
+      statuses: write
     steps:
+      - id: event
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: fayers-ai/ci/.github/actions/pr-event@main
+        with:
+          github-token: ${{ github.token }}
+      - id: ci-bot
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+      - id: ci-bot-org
+        if: github.event.pull_request.head.repo.full_name == github.repository && github.event_name == 'pull_request' && contains(fromJSON('["closed", "reopened"]'), github.event.action)
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: fayers-ai/ci/.github/actions/pr-automation@main
+        with:
+          automation-token: ${{ steps.ci-bot.outputs.token }}
+          dependencies-token: ${{ steps.ci-bot-org.outputs.token }}
+          github-token: ${{ github.token }}
+          project: true
+          review-owners: |
+            /src/*/prompts/**/rules/ @codebeetl @unkokaeru
+            /src/*/prompts/**/skills/ @codebeetl @unkokaeru
+            /src/*/prompts/**/workflows/ @codebeetl @unkokaeru
+            /src/*/prompts/**/agents/ @codebeetl @unkokaeru
+            /src/*/prompts/pi/
+            /src/*/prompts/**/rules/hooks*.md
+          review-team: maintainers
+          event-name: ${{ steps.event.outputs.name }}
+          event-action: ${{ steps.event.outputs.action }}
+          pr-number: ${{ steps.event.outputs.number }}
       - name: Record the event for project automation
+        if: github.event.pull_request.head.repo.full_name != github.repository
         run: |
-          jq '{number: .pull_request.number, action, reason, label: (.label | if . then {name} else null end), requested_reviewer: (.requested_reviewer | if . then {login, type} else null end), requested_team: (.requested_team | if . then {slug} else null end)}' "$GITHUB_EVENT_PATH" > event.json
-      - uses: actions/upload-artifact@v7
+          jq --arg event "$GITHUB_EVENT_NAME" '{event: $event, number: .pull_request.number, action, reason, label: (.label | if . then {name} else null end), requested_reviewer: (.requested_reviewer | if . then {login, type} else null end), requested_team: (.requested_team | if . then {slug} else null end)}' "$GITHUB_EVENT_PATH" > event.json
+      - if: github.event.pull_request.head.repo.full_name != github.repository
+        uses: actions/upload-artifact@v7
         with:
           name: pr-event
           path: event.json

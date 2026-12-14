@@ -20,7 +20,7 @@ test('project-automation.yml runs on a failed check run, with its own group that
   const workflow = read('.github', 'workflows', 'project-automation.yml');
   assert.match(workflow, /\n {2}check_run:\n {4}types: \[completed\]\n/);
   assert.match(workflow, /github\.event_name == 'check_run' && format\('check-run-\{0\}', github\.event\.check_run\.id\)/);
-  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\)\n/);
+  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\) && !\(github\.event\.workflow_run\.path == '\.github\/workflows\/pr-event\.yml' && github\.event\.workflow_run\.head_repository\.full_name == github\.repository\)\n/);
   assert.match(workflow, /\n {4}permissions:\n {6}actions: read\n/);
 });
 
@@ -290,4 +290,19 @@ test('setup caches the pnpm store explicitly and saves it only on main', () => {
   const save = setup.slice(setup.indexOf('uses: actions/cache/save@'));
   assert.match(save, /^uses: actions\/cache\/save@v\d+/);
   assert.match(setup.slice(setup.lastIndexOf('- if:', setup.indexOf('uses: actions/cache/save@'))), /github\.ref == 'refs\/heads\/main'/);
+});
+
+test('the inline PR event job has the automate job permissions, group and inputs, and same-repo PR event runs are skipped', () => {
+  const inline = read('.github', 'workflows', 'pr-event.yml');
+  const grantsOf = (text) => text.match(/\n {4}permissions:\n((?: {6}\S.*\n)+)/)[1];
+  assert.equal(grantsOf(inline), grantsOf(read('.github', 'workflows', 'project-automation.yml')));
+  assert.match(inline, /\n {4}concurrency:\n {6}group: pr-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.pull_request\.number \}\}\n {6}queue: max\n/);
+  const sameRepo = "github.event.workflow_run.path == '.github/workflows/pr-event.yml' && github.event.workflow_run.head_repository.full_name == github.repository";
+  for (const file of ['project-automation.yml', 'pr-automation.yml']) {
+    assert.ok(read('.github', 'workflows', file).includes(`!(${sameRepo})`), file);
+  }
+  assert.match(read('.github', 'actionlint.yaml'), /pr-event\.yml:\n {4}ignore:\n {6}- 'unexpected key "queue" for "concurrency" section'/);
+  const defaults = read('.github', 'workflows', 'pr-automation.yml').match(/ {6}review-owners:[\s\S]*?default: \|\n((?: {10}\S.*\n)+)/)[1].replace(/^ {10}/gm, '');
+  for (const line of defaults.trim().split('\n')) assert.ok(inline.includes(`            ${line}\n`), line);
+  assert.ok(inline.includes('review-team: maintainers'));
 });
