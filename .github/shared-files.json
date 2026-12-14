@@ -18,7 +18,6 @@
   { "from": "templates/paths/tests/test_shared_tool_paths.py", "source": "shared", "to": "tests/test_shared_tool_paths.py", "replace": { "PATHS_PACKAGE": "{paths-package}" } },
   { "from": ".github/repos.json", "source": "ci", "to": "{paths-dir}/repos.json" },
   { "from": "templates/paths/names.py", "source": "shared", "to": "{paths-dir}/names.py", "replace": { "__ID__": "{id}" } },
-  { "from": ".github/workflows/pr-review-relay.yml", "source": "ci", "to": ".github/workflows/pr-review.yml", "replace": { "uses: ./.github/workflows/pr-review.yml": "uses: {owner}/{ci}/.github/workflows/pr-review.yml@main" } },
   { "from": "templates/workflows/hide-outdated-copilot-reviews.yml", "source": "ci", "to": ".github/workflows/hide-outdated-copilot-reviews.yml", "replace": { "__CI__": "{owner}/{ci}" } },
   { "from": "templates/workflows/size-comment.yml", "source": "ci", "to": ".github/workflows/size-comment.yml", "replace": { "__CI__": "{owner}/{ci}" } },
   {

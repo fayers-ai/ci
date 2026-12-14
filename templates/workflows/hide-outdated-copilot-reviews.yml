@@ -2,7 +2,7 @@ name: Hide outdated Copilot reviews
 
 on:
   workflow_run:
-    workflows: [PR review, PR event]
+    workflows: [PR event, CI]
     types: [completed]
 
 permissions: {}
