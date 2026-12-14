@@ -6,6 +6,8 @@ const PR_EVENT_WORKFLOW = 'PR event';
 // A run's name is its run-name, so a PR event run is known by its workflow file.
 const PR_EVENT_PATH = '.github/workflows/pr-event.yml';
 const PR_ACTIONS = ['opened', 'reopened', 'ready_for_review', 'converted_to_draft', 'edited', 'closed', 'synchronize', 'labeled', 'unlabeled', 'auto_merge_enabled', 'auto_merge_disabled', 'enqueued', 'dequeued', 'review_requested', 'review_request_removed'];
+const REVIEW_ACTIONS = ['submitted', 'dismissed'];
+const EVENT_ACTIONS = { pull_request: PR_ACTIONS, pull_request_review: REVIEW_ACTIONS };
 const RECORD_FIELDS = { label: ['name'], requested_reviewer: ['login', 'type'], requested_team: ['slug'] };
 // CI and Copilot runs reconcile their PR, since they run from main and so cover the edges a PR event run records.
 const RECONCILE_WORKFLOWS = ['CI', 'Copilot'];
@@ -32,9 +34,10 @@ function parse(text) {
     throw new InvalidRecord(`event.json is not JSON: ${error.message}`);
   }
   if (!Number.isSafeInteger(record?.number) || record.number <= 0) throw new InvalidRecord('number is not a positive integer');
-  if (!PR_ACTIONS.includes(record.action)) throw new InvalidRecord(`action ${JSON.stringify(record.action)} is not a PR event action`);
+  const event = record.event ?? 'pull_request';
+  if (!EVENT_ACTIONS[event]?.includes(record.action)) throw new InvalidRecord(`action ${JSON.stringify(record.action)} is not a ${event} action`);
   if (record.reason != null && !REASON.test(record.reason)) throw new InvalidRecord('reason is not a word');
-  return { number: record.number, action: record.action, ...(record.reason && { reason: record.reason }), ...Object.fromEntries(Object.keys(RECORD_FIELDS).map((key) => [key, pick(record, key)]).filter(([, value]) => value)) };
+  return { event, number: record.number, action: record.action, ...(record.reason && { reason: record.reason }), ...Object.fromEntries(Object.keys(RECORD_FIELDS).map((key) => [key, pick(record, key)]).filter(([, value]) => value)) };
 }
 
 /** Why the live PR does not fit the record, or an empty string when it does. */
@@ -42,7 +45,7 @@ function mismatch(record, pr, run) {
   if (pr.head.sha !== run.head_sha) return `its head is ${pr.head.sha}, not ${run.head_sha}`;
   if (!pr.head.repo && record.action !== 'closed') return 'its head repo was deleted';
   if (pr.head.repo && pr.head.repo.full_name !== run.head_repository?.full_name) return `its head repo is ${pr.head.repo.full_name}`;
-  if ((record.action === 'closed') !== (pr.state === 'closed')) return `it is ${pr.state}`;
+  if (record.event === 'pull_request' && (record.action === 'closed') !== (pr.state === 'closed')) return `it is ${pr.state}`;
   if (record.action === 'ready_for_review' && pr.draft) return 'it is a draft';
   if (record.action === 'converted_to_draft' && !pr.draft) return 'it is not a draft';
   if (record.action === 'labeled' && !pr.labels.some(({ name }) => name === record.label?.name)) return `it lacks the ${record.label?.name} label`;
@@ -116,12 +119,16 @@ async function load({ github, context, core, artifact, file = EVENT_FILE() }) {
     const { action, pull_request: pr, issue } = context.payload;
     return output(context.eventName, action ?? '', pr?.number ?? issue?.number ?? '');
   }
-  if (run.event !== 'pull_request' || run.conclusion !== 'success') {
+  if (!EVENT_ACTIONS[run.event] || run.conclusion !== 'success') {
     core.info(`The ${PR_EVENT_WORKFLOW} run came from ${run.event} and ended ${run.conclusion}; skipping.`);
     return output('skipped');
   }
   const record = readRecord(artifact, core);
   if (!record) return output('skipped');
+  if (record.event !== run.event) {
+    core.info(`The record is a ${record.event} event, not the run's ${run.event}; skipping.`);
+    return output('skipped');
+  }
   let pr;
   try {
     ({ data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: record.number }));
@@ -135,9 +142,9 @@ async function load({ github, context, core, artifact, file = EVENT_FILE() }) {
     core.info(`PR #${record.number} does not match its ${record.action} event: ${reason}; skipping.`);
     return output('skipped');
   }
-  const { number, ...fields } = record;
-  fs.writeFileSync(file, JSON.stringify({ eventName: 'pull_request', payload: { ...fields, number, run_id: run.id, event_at: run.created_at, pull_request: pr, repository: context.payload.repository } }));
-  output('pull_request', record.action, number);
+  const { number, event, ...fields } = record;
+  fs.writeFileSync(file, JSON.stringify({ eventName: event, payload: { ...fields, number, run_id: run.id, event_at: run.created_at, pull_request: pr, repository: context.payload.repository } }));
+  output(event, record.action, number);
 }
 
 /** Replaces the context's event with the one load saved, when there is one. */

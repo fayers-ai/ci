@@ -1,5 +1,5 @@
 name: PR event
-description: Turn a completed run of the PR event workflow into a pull_request event with the PR fetched from the API, for the steps of the pr-automation action. Other events pass through unchanged.
+description: Turn a completed run of the PR event workflow into a pull_request or pull_request_review event with the PR fetched from the API, for the steps of the pr-automation action. Other events pass through unchanged.
 inputs:
   github-token:
     description: Token that reads the run's artifact and the PR.
@@ -22,7 +22,7 @@ runs:
   steps:
     - name: Download the PR event record
       id: download
-      if: github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/pr-event.yml' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+      if: github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/pr-event.yml' && contains(fromJSON('["pull_request", "pull_request_review"]'), github.event.workflow_run.event) && github.event.workflow_run.conclusion == 'success'
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
