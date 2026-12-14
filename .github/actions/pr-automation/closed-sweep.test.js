@@ -2,14 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { findMissedClosed, replayClosed, SWEEP_WINDOW_MS, CLOSED_GRACE_MS } = require('./closed-sweep.js');
+const { findMissedClosed, replayClosed, SWEEP_WINDOW_MS } = require('./closed-sweep.js');
 const { PROJECT_ID, STATUS_OPTION } = require('./sync-project-status.js');
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const ago = (ms) => new Date(NOW - ms).toISOString();
 const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', '..', ...parts), 'utf8');
 
-function closedPr(number, { labels = [], updated = ago(CLOSED_GRACE_MS + 60_000), closed = updated, ref = 'feature', state = 'closed' } = {}) {
+function closedPr(number, { labels = [], updated = ago(60_000), closed = updated, ref = 'feature', state = 'closed' } = {}) {
   return { number, state, updated_at: updated, closed_at: closed, head: { ref, sha: `sha${number}` }, labels: labels.map((name) => ({ name })) };
 }
 
@@ -52,11 +52,10 @@ test('finds recently closed PRs that kept a state label or are not done on the b
   assert.deepEqual(await find({ prs: prs.slice(1), boards: { 2: 'REVIEW', 3: 'DONE', 4: 'DONE' } }), { numbers: [2], recheck: 'false' });
 });
 
-test('skips PRs closed before the sweep window, closed within the grace period, and release PRs', async () => {
+test('skips PRs closed before the sweep window and release PRs', async () => {
   const prs = [
     closedPr(1, { labels: ['blocked:checks'], updated: ago(SWEEP_WINDOW_MS + 1) }),
     closedPr(2, { labels: ['pending:approval'], ref: 'release-please--branches--main' }),
-    closedPr(3, { labels: ['blocked:checks'], updated: ago(60_000), closed: ago(CLOSED_GRACE_MS - 1) }),
   ];
   assert.deepEqual(await find({ prs }), { numbers: [], recheck: 'false' });
 });

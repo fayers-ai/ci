@@ -12,8 +12,6 @@ const HOLD_MARKER = 'copilot-review-hold';
 const REQUEST_WINDOW_MS = 60000;
 const REQUEST_DELAY_MS = 10000;
 const WAITING = ['pending', 'Waiting for the requested Copilot review'];
-const POLL_MS = 20_000;
-const WAIT_MS = 600_000;
 const ANSWER_WAIT_MS = 30 * 60_000;
 const FIX_WAIT = 'Waiting for the author to address the Copilot review';
 const REVIEW_WAIT = 'Waiting for a Copilot review of the head';
@@ -125,28 +123,6 @@ async function holdAutoMerge({ github, context, core }) {
   });
 }
 
-async function waitForReview({ github, context, delay = sleep }) {
-  const { requested_reviewer, pull_request } = context.payload;
-  if (!isCopilot(requested_reviewer)) {
-    return false;
-  }
-  for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
-    const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: pull_request.number });
-    if (pr.state !== 'open' || pr.draft || pr.head.sha !== pull_request.head.sha) {
-      return false;
-    }
-    if (!waited) {
-      await require('./codeowner-review.js').setStatus(github, context, pull_request, ...WAITING);
-    }
-    const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
-    if (reviews.some((review) => isCopilotReview(review) && review.commit_id === pr.head.sha)) {
-      return true;
-    }
-    await delay(POLL_MS);
-  }
-  return false;
-}
-
 /** Whether a Copilot wait status is over: Copilot answered the request, or stayed silent on a contributor PR. */
 async function copilotWaitOver({ github, context, pr, status }) {
   if (status?.state !== WAITING[0] || ![WAITING[1], REVIEW_WAIT].includes(status.description)) {
@@ -238,4 +214,4 @@ async function localReviewed({ github, context, pr, kept = false }) {
   return false;
 }
 
-module.exports = { HOLD_MARKER, approves, isOwnerPr, copilotApprovedOwnerPr, localReviewed, requestReview, copilotHold, holdAutoMerge, waitForReview, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };
+module.exports = { HOLD_MARKER, approves, isOwnerPr, copilotApprovedOwnerPr, localReviewed, requestReview, copilotHold, holdAutoMerge, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };

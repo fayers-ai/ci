@@ -39,21 +39,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Wait for a requested Copilot review
-      id: wait-copilot
-      if: inputs.event-name == 'pull_request' && inputs.event-action == 'review_requested'
-      continue-on-error: true
-      uses: actions/github-script@v9
-      env:
-        ACTION_PATH: ${{ github.action_path }}
-      with:
-        retries: 3
-        github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
-          const { waitForReview } = require(`${process.env.ACTION_PATH}/copilot-review.js`)
-          core.setOutput('reviewed', await waitForReview({ github, context }))
-
     - name: Request a Copilot review
       if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "ready_for_review", "labeled", "unlabeled", "reconcile"]'), inputs.event-action)
       uses: actions/github-script@v9
@@ -359,7 +344,7 @@ runs:
           await check({ github, context, core, getOctokit, token: process.env.AUTOMATION_TOKEN })
 
     - name: Hold auto-merge on a Copilot review without approval
-      if: inputs.automation-token != '' && (steps.wait-copilot.outputs.reviewed == 'true' || inputs.event-name == 'pull_request_review' || (contains(fromJSON('["workflow_run", "pull_request"]'), inputs.event-name) && github.event_name == 'workflow_run' && contains(fromJSON('["PR review", "Copilot"]'), github.event.workflow_run.name)))
+      if: inputs.automation-token != '' && (inputs.event-name == 'pull_request_review' || (contains(fromJSON('["workflow_run", "pull_request"]'), inputs.event-name) && github.event_name == 'workflow_run' && contains(fromJSON('["PR review", "Copilot"]'), github.event.workflow_run.name)))
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
