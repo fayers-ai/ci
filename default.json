@@ -119,7 +119,6 @@
         ".github/workflows/copilot-setup-steps.yml",
         ".github/workflows/hide-outdated-copilot-reviews.yml",
         ".github/workflows/pr-event.yml",
-        ".github/workflows/pr-review.yml",
         ".github/workflows/project-automation.yml",
         ".github/workflows/size-comment.yml",
         ".node-version",

@@ -10,7 +10,6 @@ on:
       - .github/scripts/upgrade-smoke-hooks.sh
       - .node-version
       - .github/workflows/pr-event.yml
-      - .github/workflows/pr-review-relay.yml
       - templates/workflows/hide-outdated-copilot-reviews.yml
       - templates/workflows/size-comment.yml
       - .github/workflows/project-automation.yml

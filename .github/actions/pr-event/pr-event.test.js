@@ -212,7 +212,7 @@ test('a recorded review becomes a pull_request_review event, and a review record
   assert.equal(mixed.outputs.name, 'skipped');
 });
 
-test('pr-automation hears a recorded or inline review where it heard the PR review relay', () => {
+test('pr-automation hears a recorded or inline review as the PR review relay did', () => {
   const action = read('.github', 'actions', 'pr-automation', 'action.yml');
   for (const step of ['Hold auto-merge on a Copilot review without approval', 'Sync project status']) {
     const block = action.split('    - name: ').find((text) => text.startsWith(step));
