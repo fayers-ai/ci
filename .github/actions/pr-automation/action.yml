@@ -198,13 +198,14 @@ runs:
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
+        AUTOMATION_TOKEN: ${{ inputs.automation-token }}
       with:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { passMergeGroup } = require(`${process.env.ACTION_PATH}/merge-group.js`)
-          await passMergeGroup({ github, context, core })
+          await passMergeGroup({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
 
     - name: Remove a blocked PR from the merge queue
       if: inputs.automation-token != '' && inputs.pr-number != '' && inputs.event-action != 'closed'

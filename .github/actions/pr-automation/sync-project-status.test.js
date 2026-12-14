@@ -112,7 +112,7 @@ test('an empty automation token skips only its steps, then fails the job', () =>
   const fallbackSteps = envSteps.filter((step) => !gated(step));
   assert.equal(envSteps.length - fallbackSteps.length, 1);
   assert.equal(tokenSteps.length, 11);
-  assert.equal(fallbackSteps.length, 7);
+  assert.equal(fallbackSteps.length, 8);
   for (const step of tokenSteps) assert.ok(gated(step), step);
   for (const step of fallbackSteps) assert.match(step, /(removeClient|teamClient): process.env.AUTOMATION_TOKEN \? getOctokit\(process.env.AUTOMATION_TOKEN\) : github|getOctokit, token: process.env.AUTOMATION_TOKEN \}/, step);
   assert.ok(steps.findIndex((step) => step.startsWith('Codeowner review gate')) < steps.length - 1);

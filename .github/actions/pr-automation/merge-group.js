@@ -22,7 +22,7 @@ async function prHeadState(github, repo, sha, context) {
   return latest ? checkRunState(latest) : 'failure';
 }
 
-async function passMergeGroup({ github, context, core }) {
+async function passMergeGroup({ github, removeClient = github, context, core }) {
   const { head_ref: headRef, head_sha: sha } = context.payload.merge_group;
   const number = Number(QUEUE_REF.exec(headRef)?.[1]);
   if (!number) {
@@ -39,6 +39,7 @@ async function passMergeGroup({ github, context, core }) {
     await github.rest.repos.createCommitStatus({ ...context.repo, sha, context: name, state, description: `Copied from PR #${number}` });
   }
   await setUnblocked({ github, repo: context.repo, sha, names: pr.labels.map(({ name }) => name), blockedState: 'failure' });
+  await dequeue(removeClient, core, { ...context.repo, issue_number: number });
   core.info(`Copied the PR-only checks of PR #${number} to merge group ${sha}`);
 }
 

@@ -103,6 +103,13 @@ async function reconcile({ github, context, core, file, output }) {
   output('pull_request', 'reconcile', number, reopened);
 }
 
+/** Saves a native PR or review event with the creation time of the current run, which no such payload has. */
+async function saveNative({ github, context, file }) {
+  if (!['pull_request', 'pull_request_review'].includes(context.eventName)) return;
+  const { data: current } = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId });
+  fs.writeFileSync(file, JSON.stringify({ eventName: context.eventName, payload: { ...context.payload, event_at: current.created_at } }));
+}
+
 /**
  * Turns a run of the PR event workflow into a pull_request event. The record comes from PR code, so only its number,
  * action and named fields are kept, and the PR itself is fetched from the API and must match the run's head.
@@ -117,6 +124,7 @@ async function load({ github, context, core, artifact, file = EVENT_FILE() }) {
   if (context.eventName === 'workflow_run' && run?.path !== PR_EVENT_PATH && run?.event === 'pull_request' && RECONCILE_WORKFLOWS.includes(run.name)) return reconcile({ github, context, core, file, output });
   if (context.eventName !== 'workflow_run' || run?.path !== PR_EVENT_PATH) {
     const { action, pull_request: pr, issue } = context.payload;
+    await saveNative({ github, context, file });
     return output(context.eventName, action ?? '', pr?.number ?? issue?.number ?? '');
   }
   if (!EVENT_ACTIONS[run.event] || run.conclusion !== 'success') {

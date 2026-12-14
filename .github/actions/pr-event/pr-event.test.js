@@ -146,6 +146,24 @@ test('other events pass through unchanged', async () => {
   assert.deepEqual(s.outputs, { name: 'workflow_run', action: 'completed', number: '' });
 });
 
+test('a native pull_request or review event is saved with the time of its run', async () => {
+  for (const eventName of ['pull_request', 'pull_request_review']) {
+    const s = setup();
+    s.context.eventName = eventName;
+    s.context.runId = 99;
+    s.context.payload = { action: 'labeled', pull_request: { number: 4 } };
+    const runs = [];
+    s.github.rest.actions = { getWorkflowRun: async (args) => { runs.push(args); return { data: { created_at: '2026-12-07T18:53:53Z' } }; } };
+    await s.run();
+    assert.deepEqual(s.outputs, { name: eventName, action: 'labeled', number: '4' });
+    assert.deepEqual(runs, [{ ...s.context.repo, run_id: 99 }]);
+    const { eventName: savedName, payload } = saved(s.file);
+    assert.equal(savedName, eventName);
+    assert.equal(payload.event_at, '2026-12-07T18:53:53Z');
+    assert.equal(payload.pull_request.number, 4);
+  }
+});
+
 test('apply swaps in the saved event and leaves the context alone without one', () => {
   const dir = tempDir('pr-event-');
   const file = path.join(dir, 'pr-event.json');
