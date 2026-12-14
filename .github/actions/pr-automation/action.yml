@@ -55,7 +55,7 @@ runs:
           core.setOutput('reviewed', await waitForReview({ github, context }))
 
     - name: Request a Copilot review
-      if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "ready_for_review", "labeled", "unlabeled"]'), inputs.event-action)
+      if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "ready_for_review", "labeled", "unlabeled", "reconcile"]'), inputs.event-action)
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -70,7 +70,7 @@ runs:
 
     - name: Codeowner review gate
       if: |
-        (inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited", "labeled", "unlabeled", "review_requested", "review_request_removed", "auto_merge_enabled"]'), inputs.event-action)) ||
+        (inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited", "reconcile", "labeled", "unlabeled", "review_requested", "review_request_removed", "auto_merge_enabled"]'), inputs.event-action)) ||
         (inputs.event-name == 'issue_comment' && github.event.issue.pull_request) ||
         inputs.event-name == 'pull_request_review' ||
         (inputs.event-name == 'workflow_run' && contains(fromJSON('["CI", "PR review", "Copilot"]'), github.event.workflow_run.name))
@@ -141,7 +141,7 @@ runs:
     - name: Label breaking PR
       if: |
         inputs.event-name == 'pull_request' &&
-        contains(fromJSON('["opened", "reopened", "edited"]'), inputs.event-action)
+        contains(fromJSON('["opened", "reopened", "edited", "reconcile"]'), inputs.event-action)
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -179,7 +179,7 @@ runs:
 
     - name: Label blocked PR
       if: |
-        (inputs.event-name == 'pull_request' && inputs.event-action != 'closed') ||
+        (inputs.event-name == 'pull_request' && inputs.event-action != 'closed' && !(inputs.event-action == 'reconcile' && github.event.action != 'completed')) ||
         (inputs.event-name == 'workflow_run' && inputs.event-action == 'completed')
       continue-on-error: true
       uses: actions/github-script@v9
@@ -279,7 +279,7 @@ runs:
       if: |
         inputs.event-name == 'push' ||
         inputs.event-name == 'schedule' ||
-        (inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "reopened", "synchronize", "edited"]'), inputs.event-action)) ||
+        (inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "reopened", "synchronize", "edited", "reconcile"]'), inputs.event-action)) ||
         (inputs.event-name == 'workflow_run' && github.event.workflow_run.name == 'CI') ||
         inputs.event-name == 'check_run'
       uses: actions/github-script@v9
@@ -359,7 +359,7 @@ runs:
           await check({ github, context, core, getOctokit, token: process.env.AUTOMATION_TOKEN })
 
     - name: Hold auto-merge on a Copilot review without approval
-      if: inputs.automation-token != '' && (steps.wait-copilot.outputs.reviewed == 'true' || (inputs.event-name == 'workflow_run' && contains(fromJSON('["PR review", "Copilot"]'), github.event.workflow_run.name)))
+      if: inputs.automation-token != '' && (steps.wait-copilot.outputs.reviewed == 'true' || (contains(fromJSON('["workflow_run", "pull_request"]'), inputs.event-name) && github.event_name == 'workflow_run' && contains(fromJSON('["PR review", "Copilot"]'), github.event.workflow_run.name)))
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}

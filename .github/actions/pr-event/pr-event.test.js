@@ -212,3 +212,88 @@ test('no workflow or action uses pull_request_target', () => {
     }
   }
 });
+
+function reconcileSetup({ statuses = [], pr = {}, name = 'CI', pulls = [{ number: 7 }], associated = [] } = {}) {
+  const s = setup({ pr: { title: 'T', body: 'B', ...pr }, run: { name, path: '.github/workflows/ci.yml', event: 'pull_request', pull_requests: pulls } });
+  const written = [];
+  s.github.rest.repos = {
+    listCommitStatusesForRef: async () => ({ data: statuses }),
+    createCommitStatus: async (args) => written.push(args),
+    listPullRequestsAssociatedWithCommit: async () => ({ data: associated }),
+  };
+  s.written = written;
+  return s;
+}
+const fingerprint = (s) => s.written[0].description;
+
+test('a CI run of a head with no automation status reconciles it and records the fingerprint', async () => {
+  const s = reconcileSetup();
+  await s.run();
+  assert.deepEqual(s.outputs, { name: 'pull_request', action: 'reconcile', number: '7', reopened: 'false' });
+  assert.equal(saved(s.file).payload.action, 'reconcile');
+  assert.equal(saved(s.file).payload.pull_request.number, 7);
+  assert.equal(s.written.length, 1);
+  assert.equal(s.written[0].context, 'automation');
+  assert.equal(s.written[0].sha, 'abc');
+  assert.ok(fingerprint(s).length < 140);
+  assert.match(fingerprint(s), /^open ready /);
+});
+
+test('a Copilot run reconciles too, finding the PR from the head commit when the run lists none', async () => {
+  const s = reconcileSetup({ name: 'Copilot', pulls: [], associated: [{ number: 7, state: 'open', head: HEAD }, { number: 8, state: 'open', head: { sha: 'abc', repo: { full_name: 'other/x' } } }] });
+  await s.run();
+  assert.equal(s.outputs.action, 'reconcile');
+  assert.equal(s.outputs.number, '7');
+});
+
+test('a run whose head has no open PR is skipped', async () => {
+  const s = reconcileSetup({ pulls: [], associated: [] });
+  await s.run();
+  assert.deepEqual(s.outputs, { name: 'skipped', action: '', number: '' });
+});
+
+test('an unchanged fingerprint is not written again, and an edit or a reopen is told apart', async () => {
+  const first = reconcileSetup();
+  await first.run();
+  const same = reconcileSetup({ statuses: [{ context: 'automation', description: fingerprint(first) }] });
+  await same.run();
+  assert.equal(same.written.length, 0);
+  assert.equal(same.outputs.reopened, 'false');
+  const edited = reconcileSetup({ statuses: [{ context: 'automation', description: fingerprint(first) }], pr: { body: 'changed' } });
+  await edited.run();
+  assert.equal(edited.written.length, 1);
+  assert.equal(edited.outputs.action, 'reconcile');
+  const reopened = reconcileSetup({ statuses: [{ context: 'automation', description: fingerprint(first).replace('open', 'closed') }] });
+  await reopened.run();
+  assert.equal(reopened.outputs.reopened, 'true');
+});
+
+test('a closed PR is recorded as closed and skipped', async () => {
+  const s = reconcileSetup({ pr: { state: 'closed' } });
+  await s.run();
+  assert.match(fingerprint(s), /^closed /);
+  assert.equal(s.outputs.name, 'skipped');
+});
+
+test('a run for an older head than the PR is skipped and records nothing', async () => {
+  const s = reconcileSetup({ pr: { head: { sha: 'new', repo: HEAD.repo } } });
+  await s.run();
+  assert.equal(s.outputs.name, 'skipped');
+  assert.equal(s.written.length, 0);
+});
+
+test('project automation runs on a requested CI run only, and keeps requested runs out of every group', () => {
+  const workflow = read('.github', 'workflows', 'project-automation.yml');
+  assert.match(workflow, /types: \[requested, completed\]/);
+  assert.match(workflow, /github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'/);
+  assert.match(workflow, /group: project-automation-\$\{\{ github\.event\.action == 'requested' && format\('requested-\{0\}', github\.run_id\) \|\|/);
+});
+
+test('pr-automation runs its PR steps on a reconcile event and reads CI results only when CI completed', () => {
+  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
+  for (const step of ['Request a Copilot review', 'Label breaking PR']) {
+    const block = action.split('    - name: ').find((text) => text.startsWith(step));
+    assert.match(block, /reconcile/, step);
+  }
+  assert.match(action, /inputs\.event-action == 'reconcile' && github\.event\.action != 'completed'/);
+});

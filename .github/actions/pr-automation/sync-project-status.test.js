@@ -135,7 +135,7 @@ test('the project status sync runs on every PR event and the workflow runs the c
 
 test('blocked labelling runs on every open PR event and cannot skip the later steps', () => {
   const step = actionStep('Label blocked PR');
-  assert.match(step, /\(inputs.event-name == 'pull_request' && inputs.event-action != 'closed'\) \|\|\n/);
+  assert.match(step, /\(inputs.event-name == 'pull_request' && inputs.event-action != 'closed' && !\(inputs.event-action == 'reconcile' && github.event.action != 'completed'\)\) \|\|\n/);
   assert.match(step, /\n      continue-on-error: true$/);
 });
 

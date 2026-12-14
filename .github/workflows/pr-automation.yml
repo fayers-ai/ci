@@ -89,7 +89,7 @@ jobs:
           github-token: ${{ steps.ci-bot.outputs.token }}
           project: ${{ inputs.project }}
       - id: ci-bot-org
-        if: (contains(fromJSON('["issues", "pull_request"]'), steps.event.outputs.name) && contains(fromJSON('["closed", "reopened"]'), steps.event.outputs.action)) || steps.missed.outputs.recheck == 'true'
+        if: (contains(fromJSON('["issues", "pull_request"]'), steps.event.outputs.name) && contains(fromJSON('["closed", "reopened"]'), steps.event.outputs.action)) || steps.event.outputs.reopened == 'true' || steps.missed.outputs.recheck == 'true'
         uses: fayers-ai/ci/.github/actions/app-token@main
         with:
           client-id: ${{ secrets.APP_CLIENT_ID }}

@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -6,6 +7,9 @@ const PR_EVENT_WORKFLOW = 'PR event';
 const PR_EVENT_PATH = '.github/workflows/pr-event.yml';
 const PR_ACTIONS = ['opened', 'reopened', 'ready_for_review', 'converted_to_draft', 'edited', 'closed', 'synchronize', 'labeled', 'unlabeled', 'auto_merge_enabled', 'auto_merge_disabled', 'enqueued', 'dequeued', 'review_requested', 'review_request_removed'];
 const RECORD_FIELDS = { label: ['name'], requested_reviewer: ['login', 'type'], requested_team: ['slug'] };
+// CI and Copilot runs reconcile their PR, since they run from main and so cover the edges a PR event run records.
+const RECONCILE_WORKFLOWS = ['CI', 'Copilot'];
+const STATUS_CONTEXT = 'automation';
 const REASON = /^[A-Za-z_]{1,40}$/;
 const EVENT_FILE = () => path.join(process.env.RUNNER_TEMP ?? '', 'pr-event.json');
 
@@ -56,6 +60,46 @@ function readRecord(artifact, core) {
   }
 }
 
+const hash = (text) => crypto.createHash('sha1').update(text ?? '').digest('hex').slice(0, 12);
+
+/** The PR state that the automation status records: open or closed, draft, and hashes of the title and body. */
+function fingerprint(pr) {
+  return `${pr.state === 'closed' ? 'closed' : 'open'} ${pr.draft ? 'draft' : 'ready'} t:${hash(pr.title)} b:${hash(pr.body)}`;
+}
+
+/** The open PR of the run's head commit, from the run's own list or else the commit's PRs, or undefined. */
+async function findNumber({ github, context, run }) {
+  if (run.pull_requests?.[0]?.number) return run.pull_requests[0].number;
+  const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({ ...context.repo, commit_sha: run.head_sha });
+  return data.find((pr) => pr.state === 'open' && pr.head.sha === run.head_sha && pr.head.repo?.full_name === run.head_repository?.full_name)?.number;
+}
+
+/**
+ * Turns a CI or Copilot run into a reconcile event for its PR, fetched live. The automation status on the head holds
+ * the fingerprint of the PR as last seen: no status is a new head, a stored closed that is now open is a reopen.
+ */
+async function reconcile({ github, context, core, file, output }) {
+  const run = context.payload.workflow_run;
+  const number = await findNumber({ github, context, run });
+  if (!number) {
+    core.info(`No open PR for ${run.head_sha}; skipping.`);
+    return output('skipped');
+  }
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+  if (pr.head.sha !== run.head_sha) {
+    core.info(`PR #${number} head is ${pr.head.sha}, not ${run.head_sha}; skipping.`);
+    return output('skipped');
+  }
+  const { data: statuses } = await github.rest.repos.listCommitStatusesForRef({ ...context.repo, ref: run.head_sha, per_page: 100 });
+  const stored = statuses.find(({ context: name }) => name === STATUS_CONTEXT)?.description;
+  const current = fingerprint(pr);
+  if (stored !== current) await github.rest.repos.createCommitStatus({ ...context.repo, sha: run.head_sha, state: 'success', context: STATUS_CONTEXT, description: current });
+  if (pr.state === 'closed') return output('skipped');
+  const reopened = stored?.startsWith('closed ') === true;
+  fs.writeFileSync(file, JSON.stringify({ eventName: 'pull_request', payload: { action: 'reconcile', number, run_id: run.id, event_at: run.created_at, pull_request: pr, repository: context.payload.repository } }));
+  output('pull_request', 'reconcile', number, reopened);
+}
+
 /**
  * Turns a run of the PR event workflow into a pull_request event. The record comes from PR code, so only its number,
  * action and named fields are kept, and the PR itself is fetched from the API and must match the run's head.
@@ -63,9 +107,11 @@ function readRecord(artifact, core) {
  */
 async function load({ github, context, core, artifact, file = EVENT_FILE() }) {
   const run = context.payload.workflow_run;
-  const output = (name, action = '', number = '') => {
-    for (const [key, value] of Object.entries({ name, action, number: String(number) })) core.setOutput(key, value);
+  const output = (name, action = '', number = '', reopened) => {
+    const values = { name, action, number: String(number), ...(reopened !== undefined && { reopened: String(reopened) }) };
+    for (const [key, value] of Object.entries(values)) core.setOutput(key, value);
   };
+  if (context.eventName === 'workflow_run' && run?.path !== PR_EVENT_PATH && run?.event === 'pull_request' && RECONCILE_WORKFLOWS.includes(run.name)) return reconcile({ github, context, core, file, output });
   if (context.eventName !== 'workflow_run' || run?.path !== PR_EVENT_PATH) {
     const { action, pull_request: pr, issue } = context.payload;
     return output(context.eventName, action ?? '', pr?.number ?? issue?.number ?? '');
