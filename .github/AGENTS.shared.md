@@ -9,7 +9,7 @@ This file lives in [fayers-ai/.github](https://github.com/fayers-ai/.github/blob
 
 ## Pull requests
 
-- In the prompts, hooks and memory repos, open and change a PR as the [contribute skill](https://github.com/fayers-ai/prompts/blob/main/src/llm_prompts/prompts/shared/skills/llm-prompts/contribute.md) says. `llm-prompts contribute --help` lists its commands.
+- In the prompts, hooks and memory repos, open and change a PR as the [contribute skill](https://github.com/fayers-ai/prompts/blob/main/src/llm_prompts/prompts/shared/skills/llm-prompts/contribute.md) says. `fai-prompts contribute --help` lists its commands.
 - `main` is protected and merges by squash only.
 - Title: `type: subject`. Body: follow `.github/PULL_REQUEST_TEMPLATE.md`, with bullets that say what changed and why, not how. No restating the diff, no process notes, no filler.
 - List a PR that must merge first as a `Depends on <PR URL>` line. The `check-dependencies` check fails until that PR merges, and re-checks when it closes.
