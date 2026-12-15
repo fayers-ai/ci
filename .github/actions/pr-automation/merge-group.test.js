@@ -5,12 +5,15 @@ const { syncLabel, CHANGES_REQUESTED_LABEL } = require('./label-pr.js');
 
 const REQUIRED = ['test', 'ci / pr-template-check', 'check-dependencies / check-dependencies', 'codeowner-review', 'up-to-date', 'unblocked'];
 
-async function run(headRef, { labels = [], headStatuses = [], headRuns = [], getPr, removeClient, delay = async () => {} } = {}) {
+async function run(headRef, { reads, labels = [], headStatuses = [], headRuns = [], getPr, removeClient, delay = async () => {} } = {}) {
   const statuses = [];
   const github = {
-    paginate: async (endpoint, options) => endpoint === 'statuses' ? (options.ref === 'head' ? headStatuses : []) : endpoint === 'rules'
-      ? [{ type: 'required_status_checks', parameters: { required_status_checks: REQUIRED.map((context) => ({ context })) } }]
-      : headRuns.filter(({ name }) => options.ref === 'head' && name === options.check_name),
+    paginate: async (endpoint, options) => {
+      reads?.push(endpoint);
+      if (endpoint === 'statuses') return options.ref === 'head' ? headStatuses : [];
+      if (endpoint === 'rules') return [{ type: 'required_status_checks', parameters: { required_status_checks: REQUIRED.map((context) => ({ context })) } }];
+      return options.ref === 'head' ? headRuns : [];
+    },
     rest: {
       pulls: { get: getPr ?? (async () => ({ data: { base: { ref: 'release/1.x' }, head: { sha: 'head' }, labels: labels.map((name) => ({ name })) } })) },
       checks: { listForRef: 'runs' },
@@ -178,4 +181,15 @@ test('a merge group waits until the hourly limit resets, up to the cap, and fail
   assert.equal(waits.length, 1);
   assert.ok(waits[0] >= 1200000 && waits[0] <= 1202000);
   await assert.rejects(run(QUEUE_REF, { getPr: failOnce(limitedUntil(3000)), delay: async () => {} }), /rate limit/);
+});
+
+test('a merge group reads the PR head statuses, check runs and branch rules once per poll for all checks', async () => {
+  const reads = [];
+  const headStatuses = [{ id: 1, context: 'codeowner-review', state: 'success' }];
+  await run(QUEUE_REF, { reads, headStatuses, headRuns: [{ id: 1, name: 'ci / pr-template-check', status: 'completed', conclusion: 'success' }] });
+  assert.deepEqual(reads, ['rules', 'statuses', 'runs']);
+  const pending = [];
+  await run(QUEUE_REF, { reads: pending, headStatuses: [{ id: 1, context: 'codeowner-review', state: 'pending' }] });
+  assert.equal(pending.filter((endpoint) => endpoint === 'statuses').length, 13);
+  assert.equal(pending.filter((endpoint) => endpoint === 'rules').length, 1);
 });
