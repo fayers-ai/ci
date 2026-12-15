@@ -182,7 +182,10 @@ test('the PR event workflow records a fork run with no secrets and runs a same-r
   assert.ok(workflow.includes('\n  pull_request_review:\n    types: [submitted, dismissed]\n'));
   assert.match(workflow, /\npermissions: \{\}\n/);
   assert.doesNotMatch(workflow, /pull_request_target|checkout/);
-  assert.doesNotMatch(workflow, /\n {4}if: /, 'a skipped job still adds a check');
+  const jobIf = workflow.match(/\n {4}if: (.*)/g);
+  assert.equal(jobIf.length, 1);
+  assert.match(jobIf[0], /^\n {4}if: \$\{\{ !\(github\.event\.action == 'unlabeled' && github\.event\.sender\.type == 'Bot' && contains\(/);
+  assert.ok(!jobIf[0].includes('blocked:conflicts') && !jobIf[0].includes('review:'), 'the tier and conflicts label events stay');
   const steps = workflow.split('\n      - ').slice(1);
   const same = 'github.event.pull_request.head.repo.full_name == github.repository';
   const fork = 'github.event.pull_request.head.repo.full_name != github.repository';

@@ -11,6 +11,7 @@ permissions: {}
 
 jobs:
   record:
+    if: ${{ !(github.event.action == 'unlabeled' && github.event.sender.type == 'Bot' && contains(fromJSON('["blocked", "blocked:checks", "blocked:changes-requested", "blocked:dependencies", "blocked:threads", "pending:approval", "approved:agent", "pending:merge-queue"]'), github.event.label.name)) }}
     runs-on: ubuntu-latest
     concurrency:
       group: pr-${{ github.repository }}-${{ github.event.pull_request.number }}
