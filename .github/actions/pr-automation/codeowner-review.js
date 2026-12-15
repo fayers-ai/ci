@@ -434,6 +434,7 @@ async function recover({ github, context, core, teamClient = github }) {
       continue;
     }
     try {
+      await withAgentApproved({ github, context, core, pr }, pr.labels.map(({ name }) => name));
       const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref: pr.head.sha });
       const status = statuses.find(({ context }) => context === STATUS_CONTEXT);
       if (await copilotWaitOver({ github, context, pr, status })) {
