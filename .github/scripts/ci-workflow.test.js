@@ -20,7 +20,7 @@ test('project-automation.yml runs on a failed check run, with its own group that
   const workflow = read('.github', 'workflows', 'project-automation.yml');
   assert.match(workflow, /\n {2}check_run:\n {4}types: \[completed\]\n/);
   assert.match(workflow, /github\.event_name == 'check_run' && format\('check-run-\{0\}', github\.event\.check_run\.id\)/);
-  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\) && !\(github\.event\.workflow_run\.path == '\.github\/workflows\/pr-event\.yml' && github\.event\.workflow_run\.head_repository\.full_name == github\.repository\)\n/);
+  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out", "cancelled"\]'\), github\.event\.check_run\.conclusion\)\) && !\(github\.event\.workflow_run\.path == '\.github\/workflows\/pr-event\.yml' && github\.event\.workflow_run\.head_repository\.full_name == github\.repository\)\n/);
   assert.match(workflow, /\n {4}permissions:\n {6}actions: read\n/);
 });
 

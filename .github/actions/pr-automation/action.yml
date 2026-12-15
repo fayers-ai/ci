@@ -282,7 +282,7 @@ runs:
         inputs.event-name == 'schedule' ||
         (inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "reopened", "synchronize", "edited", "reconcile"]'), inputs.event-action)) ||
         (inputs.event-name == 'workflow_run' && github.event.workflow_run.name == 'CI') ||
-        inputs.event-name == 'check_run'
+        (inputs.event-name == 'check_run' && github.event.check_run.conclusion != 'cancelled')
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -296,7 +296,7 @@ runs:
           await labelConflicts({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
 
     - name: Cancel the other runs of a PR whose required check failed
-      if: inputs.automation-token != '' && inputs.event-name == 'check_run'
+      if: inputs.automation-token != '' && inputs.event-name == 'check_run' && github.event.check_run.conclusion != 'cancelled'
       uses: actions/github-script@v9
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -306,6 +306,18 @@ runs:
         script: |
           const { cancelFailedRuns } = require(`${process.env.ACTION_PATH}/cancel/cancel-runs.js`)
           await cancelFailedRuns({ github, context, core })
+
+    - name: Rerun a merge queue job that got no runner
+      if: inputs.automation-token != '' && inputs.event-name == 'check_run' && github.event.check_run.conclusion == 'cancelled'
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          const { rerunUnstarted } = require(`${process.env.ACTION_PATH}/queue/rerun-unstarted.js`)
+          await rerunUnstarted({ github, context, core })
 
     - name: Clear state labels on a closed PR
       if: inputs.event-name == 'pull_request' && inputs.event-action == 'closed'
