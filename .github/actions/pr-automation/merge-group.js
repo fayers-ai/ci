@@ -2,6 +2,8 @@ const { setUnblocked, isBlockedLabel, UNBLOCKED_CONTEXT } = require('../blocked/
 const { TIERS } = require('./tiers.js');
 
 const PR_ONLY_CHECKS = ['pr-template-check', 'check-dependencies', 'codeowner-review'];
+const PENDING_READS = 12;
+const PENDING_WAIT_MS = 5000;
 const UP_TO_DATE_CONTEXT = 'up-to-date';
 const QUEUE_REF = /^refs\/heads\/gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]+$/;
 const GET_QUEUE_STATE = 'query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id isInMergeQueue mergeQueueEntry { enqueuedAt } autoMergeRequest { enabledAt } labels(first: 100) { nodes { name } } } } }';
@@ -22,7 +24,18 @@ async function prHeadState(github, repo, sha, context) {
   return latest ? checkRunState(latest) : 'failure';
 }
 
-async function passMergeGroup({ github, removeClient = github, context, core }) {
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function settledHeadState(github, repo, sha, name, delay) {
+  let state = await prHeadState(github, repo, sha, name);
+  for (let attempt = 0; attempt < PENDING_READS && state === 'pending'; attempt++) {
+    await delay(PENDING_WAIT_MS);
+    state = await prHeadState(github, repo, sha, name);
+  }
+  return state;
+}
+
+async function passMergeGroup({ github, removeClient = github, context, core, delay = wait }) {
   const { head_ref: headRef, head_sha: sha } = context.payload.merge_group;
   const number = Number(QUEUE_REF.exec(headRef)?.[1]);
   if (!number) {
@@ -33,7 +46,7 @@ async function passMergeGroup({ github, removeClient = github, context, core }) 
   const rules = await github.paginate(github.rest.repos.getBranchRules, { ...context.repo, branch: pr.base.ref, per_page: 100 });
   const required = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
   const states = [];
-  for (const name of new Set(required.filter(isPrOnly))) states.push([name, await prHeadState(github, context.repo, pr.head.sha, name)]);
+  for (const name of new Set(required.filter(isPrOnly))) states.push([name, await settledHeadState(github, context.repo, pr.head.sha, name, delay)]);
   if (required.includes(UP_TO_DATE_CONTEXT)) states.push([UP_TO_DATE_CONTEXT, 'success']);
   for (const [name, state] of states) {
     await github.rest.repos.createCommitStatus({ ...context.repo, sha, context: name, state, description: `Copied from PR #${number}` });
