@@ -13,11 +13,8 @@ extend = ".venv/.fayers-configs/ruff/pyproject.toml"
 [tool.uv]
 package = false
 
-[tool.uv.sources]
-fayers-configs = { git = "https://github.com/alexfayers/fayers-configs" }
-
 [dependency-groups]
-dev = ["fayers-configs", "ruff>=0.11"]
+dev = ["fayers-configs>=0.2.0", "ruff>=0.11"]
 
 [tool.ruff.lint]
 extend-select = ["C901"]

@@ -17,17 +17,21 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "fayers-configs", git = "https://github.com/alexfayers/fayers-configs" },
+    { name = "fayers-configs", specifier = ">=0.2.0" },
     { name = "ruff", specifier = ">=0.11" },
 ]
 
 [[package]]
 name = "fayers-configs"
-version = "0.1.0"
-source = { git = "https://github.com/alexfayers/fayers-configs#9b891808b21395de799312db8ea19e1a2f94c1c9" }
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ruff" },
     { name = "tomli-w" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b5/f1/4c7cd2dc11574344ab4dcd347847f64b9e0e054e2f6c5efc1137e7efca9d/fayers_configs-0.2.0.tar.gz", hash = "sha256:c8c1786c9f94d4fd95345ee8655d8ef2790f2c394b1d1cf38cb08d1c50ed5cad", size = 3449, upload-time = "2026-12-15T20:12:32.184Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/32/d287ba94e82531c253ca12cef92b6bfa754a118ffac5a60d732d83288436/fayers_configs-0.2.0-py3-none-any.whl", hash = "sha256:271b624c332c9e480e38a4ef1513709132b2e76da7ec088f09e371449fa2efcf", size = 5119, upload-time = "2026-12-15T20:12:31.037Z" },
 ]
 
 [[package]]
