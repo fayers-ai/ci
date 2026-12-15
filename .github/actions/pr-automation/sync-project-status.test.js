@@ -294,6 +294,31 @@ test('a scheduled run sets each open PR status from its state, skips correct one
   assert.deepEqual(updates, ['432b1b61', '432b1b61']);
 });
 
+test('a scheduled run sets Done again on each closed issue on the board that is not Done', async () => {
+  const item = (optionId) => ({ projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId } }] } });
+  const nodes = [
+    { id: 'I1', number: 1, ...item(STATUS_OPTION.IN_PROGRESS) },
+    { id: 'I2', number: 2, ...item(STATUS_OPTION.DONE) },
+    { id: 'I3', number: 3, projectItems: { nodes: [] } },
+  ];
+  const updates = [];
+  const github = {
+    graphql: async (query, variables) => {
+      assert.doesNotMatch(query, /addProjectV2ItemById/);
+      if (/updateProjectV2ItemFieldValue/.test(query)) {
+        updates.push([variables.itemId, variables.optionId]);
+        return {};
+      }
+      if (/issues\(/.test(query)) {
+        return { repository: { issues: { nodes: /CLOSED/.test(query) ? nodes : [], pageInfo: { hasNextPage: false } } } };
+      }
+      return { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false } } } };
+    },
+  };
+  await sync({ github, context: { eventName: 'schedule', repo: { owner: 'o', repo: 'r' }, payload: {} }, core: { info() {}, warning() {} } });
+  assert.deepEqual(updates, [['item', STATUS_OPTION.DONE]]);
+});
+
 test('a scheduled run adds each open issue missing from the project, except bot and Dependency Dashboard issues', async () => {
   const issue = (id, extra = {}) => ({ id, number: 1, title: 't', author: { __typename: 'User' }, projectItems: { nodes: [] }, ...extra });
   const nodes = [

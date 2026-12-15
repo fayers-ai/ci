@@ -200,14 +200,14 @@ async function syncPr(github, repo, pr, core) {
   }
 }
 
-async function listOpen(github, { owner, repo }, connection, fields) {
+async function listOpen(github, { owner, repo }, connection, fields, states = 'OPEN') {
   const items = [];
   let after = null;
   do {
     const { repository } = await github.graphql(
       `query($owner: String!, $repo: String!, $after: String) {
         repository(owner: $owner, name: $repo) {
-          ${connection}(states: OPEN, first: 50, after: $after) { nodes { ${fields} ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
+          ${connection}(states: ${states}, first: 50, after: $after) { nodes { ${fields} ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
         }
       }`,
       { owner, repo, after }
@@ -238,6 +238,19 @@ async function addMissingIssues({ github, context, core }) {
       await addToProject(github, issue.id);
     } catch (error) {
       core.warning(`Failed to add issue #${issue.number} to the project: ${error.message}`);
+    }
+  }
+}
+
+async function restoreClosedIssues({ github, context, core }) {
+  for (const issue of await listOpen(github, context.repo, 'issues', 'id number', 'CLOSED')) {
+    if (![STATUS_OPTION.IN_PROGRESS, STATUS_OPTION.REVIEW, STATUS_OPTION.APPROVED, STATUS_OPTION.IN_QUEUE].includes(projectItem(issue)?.fieldValueByName?.optionId)) {
+      continue;
+    }
+    try {
+      await setStatus(github, issue, STATUS_OPTION.DONE);
+    } catch (error) {
+      core.warning(`Failed to set Done on closed issue #${issue.number}: ${error.message}`);
     }
   }
 }
@@ -302,7 +315,8 @@ async function syncIssue({ github, context: { payload, repo }, core }) {
 async function sync({ github, context, core }) {
   if (context.eventName === 'schedule') {
     await syncOpenPrs({ github, context, core });
-    return addMissingIssues({ github, context, core });
+    await addMissingIssues({ github, context, core });
+    return restoreClosedIssues({ github, context, core });
   }
   if (context.eventName === 'issues') {
     return syncIssue({ github, context, core });
