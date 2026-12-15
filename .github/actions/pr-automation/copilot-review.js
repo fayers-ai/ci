@@ -59,7 +59,11 @@ async function contributorWait({ github, context, pr, reviews }) {
   if (!isContributorPr(context, pr)) return null;
   const latest = reviews.filter(isCopilotReview).at(-1);
   if (latest?.commit_id === pr.head.sha) return approves(latest) ? null : FIX_WAIT;
-  return (await copilotSilent(github, context, pr)) ? null : REVIEW_WAIT;
+  if (await copilotSilent(github, context, pr)) return null;
+  if (!hasAgentLabel(pr) && !(await copilotRequested(github, context, pr))) {
+    await github.request('POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review', { ...context.repo, pull_number: pr.number }).catch(() => {});
+  }
+  return REVIEW_WAIT;
 }
 
 async function copilotHold({ github, context, pr, delay = sleep, setPending }) {

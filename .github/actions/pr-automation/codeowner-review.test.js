@@ -22,6 +22,7 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
   const summaries = [];
   const live = { number: 7, node_id: 'n7', user: { login: author, type: authorType }, labels: labels.map((name) => ({ name })), draft, created_at: createdAt, requested_reviewers: requested.map((login) => ({ login })), requested_teams: requestedTeams.map((slug) => ({ slug })), head: { sha: 'abc', ref: branch, repo: { name: 'r', owner: { login: 'owner' } } }, base: { ref: 'main' } };
   const github = {
+    request: async () => {},
     graphql: async () => ({ repository: { pullRequest: { reviewThreads: { nodes: [{ isResolved: !unresolvedThreads, isOutdated: false }] } } } }),
     paginate: async (method, params, map) => (map ? map(await method(params)) : typeof method.items === 'function' ? method.items(params) : method.items),
     rest: {
@@ -529,6 +530,22 @@ test('review:maintainers asks the review team with the team client while it wait
   }
 });
 
+test('with a review team, a ready PR still asks the team while a contributor wait or the Copilot hold is on', async () => {
+  process.env.REVIEW_TEAM = 'maintainers';
+  try {
+    for (const [name, options] of [
+      ['a contributor wait', { author: 'friend', labels: ['review:maintainers'], copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'old']], suites: [minutesAgo(5)] }],
+      ['the Copilot hold', { labels: ['review:maintainers'], copilotApproved: false, requested: ['Copilot'], createdAt: new Date().toISOString() }],
+    ]) {
+      const f = described(tiered(options));
+      await gate(f);
+      assert.deepEqual(f.requests.filter((request) => request[2]), [[7, [], ['maintainers']]], name);
+    }
+  } finally {
+    delete process.env.REVIEW_TEAM;
+  }
+});
+
 test('with a review team, an owner PR moved to review:human drops the team request before the review owner requests', async () => {
   process.env.REVIEW_TEAM = 'maintainers';
   try {
@@ -635,6 +652,19 @@ test('a contributor PR waits for a fix and a Copilot review of the head before a
     const f = described(tiered({ labels: ['review:maintainers'], copilotApproved: false, ...options }));
     await gate(f);
     assert.deepEqual([f.calls, f.requests], expected, name);
+  }
+});
+
+test('a contributor PR waiting for a Copilot review of a new head requests it once', async () => {
+  for (const [name, options, expected] of [
+    ['an older Copilot review after a recent push', { reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'old']], suites: [minutesAgo(5)] }, [['POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review', 7]]],
+    ['a Copilot review already requested', { reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'old']], requested: ['Copilot'], suites: [minutesAgo(5)] }, []],
+  ]) {
+    const f = described(tiered({ labels: ['review:maintainers'], copilotApproved: false, ...options }));
+    const posts = [];
+    f.github.request = async (route, { pull_number }) => posts.push([route, pull_number]);
+    await gate(f);
+    assert.deepEqual(posts, expected, name);
   }
 });
 
