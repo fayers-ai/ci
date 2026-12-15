@@ -8,6 +8,8 @@ Rules for changing this repo. The README is for users. Rules shared by every rep
 SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
 ```
 
+`just test` runs the same command without `SHARED_ROOT`.
+
 CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, with the rules in `biome.json` and the version from its `$schema` URL. The job fails when that URL is not `https://biomejs.dev/schemas/X.Y.Z/schema.json`.
 
 ## Shared files
