@@ -37,8 +37,6 @@ esac
     BASE_SHA: 'base',
     HEAD_SHA: 'grouphead',
     GROUP_REF: 'refs/heads/gh-readonly-queue/main/pr-7-0123abc',
-    CALLER: '.github/workflows/ci.yml',
-    RECIPES: 'test test-ts',
     RETRY_DELAYS: '0 0',
   };
   const result = spawnSync('sh', [script], { env, encoding: 'utf8' });
@@ -46,33 +44,31 @@ esac
   return result.stdout;
 }
 
-test('a release merge group runs Ubuntu only', () => {
-  assert.strictEqual(plan({ event: 'merge_group', commits: ['chore(main): release 1.2.0'], trees: { group: 't', pr: 't' } }), 'ubuntu=true\nmacos=false\n');
+test('a release merge group runs both jobs', () => {
+  assert.strictEqual(plan({ event: 'merge_group', commits: ['chore(main): release 1.2.0'], trees: { group: 't', pr: 't' } }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a merge group whose tree matches its PR head runs no job', () => {
-  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' } }), 'ubuntu=false\nmacos=false\n');
+test('a merge group whose tree matches its PR head runs macOS only', () => {
+  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' } }), 'ubuntu=false\nmacos=true\n');
 });
 
-test('a merge group whose tree differs from its PR head runs Ubuntu only', () => {
-  assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=false\n');
+test('a merge group whose tree differs from its PR head runs macOS and Ubuntu', () => {
+  assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a merge group whose PR head cannot be read runs Ubuntu only', () => {
-  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=false\n');
+test('a merge group whose PR head cannot be read runs macOS and Ubuntu', () => {
+  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a PR runs macOS on a changed macos-test line or recipe header, not a recipe body', () => {
+test('a PR runs Ubuntu only, even on a changed macos-test line', () => {
   assert.strictEqual(plan({ event: 'pull_request' }), 'ubuntu=true\nmacos=false\n');
-  assert.strictEqual(plan({ event: 'pull_request', files: { '.github/workflows/ci.yml': '@@ -1 +1 @@\n-      macos-test: test\n+      macos-test: test test-ts' } }), 'ubuntu=true\nmacos=true\n');
-  assert.strictEqual(plan({ event: 'pull_request', files: { justfile: '@@ -1 +1 @@\n-test-ts:\n+test-ts: build' } }), 'ubuntu=true\nmacos=true\n');
-  assert.strictEqual(plan({ event: 'pull_request', files: { justfile: '@@ -1 +1 @@\n test:\n-    pytest\n+    pytest -x' } }), 'ubuntu=true\nmacos=false\n');
+  assert.strictEqual(plan({ event: 'pull_request', files: { '.github/workflows/ci.yml': '@@ -1 +1 @@\n-      macos-test: test\n+      macos-test: test test-ts' } }), 'ubuntu=true\nmacos=false\n');
 });
 
-test('a push runs both jobs, with no API call', () => {
-  assert.strictEqual(plan({ event: 'push' }), 'ubuntu=true\nmacos=true\n');
+test('a push runs Ubuntu only, with no API call', () => {
+  assert.strictEqual(plan({ event: 'push' }), 'ubuntu=true\nmacos=false\n');
 });
 
 test('a rate-limited API read is retried', () => {
-  assert.strictEqual(plan({ event: 'pull_request', limited: 2 }), 'ubuntu=true\nmacos=false\n');
+  assert.strictEqual(plan({ event: 'merge_group', limited: 2 }), 'ubuntu=true\nmacos=true\n');
 });
