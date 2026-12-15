@@ -86,6 +86,13 @@ test('scheduled recovery refreshes a wait Copilot answered on an older head', as
   assert.deepEqual([f.calls, f.requests], [[['abc', 'codeowner-review', 'success', 'Review tier review:agent met']], []]);
 });
 
+test('scheduled recovery adds approved:agent to an open review:agent PR whose status is already set', async () => {
+  const f = scheduled({ labels: ['review:agent'] });
+  f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'success' }, { context: 'local-review', state: 'success' }] } });
+  await recover(f);
+  assert.deepEqual(f.labelCalls.filter((call) => [call[1]].flat().includes('approved:agent')), [['createLabel', 'approved:agent'], ['addLabels', ['approved:agent']]]);
+});
+
 test('scheduled recovery leaves unanswered waits and other statuses unchanged', async () => {
   for (const [name, options, change = () => {}] of [
     ['old head review with a newer request', { copilotApproved: false, reviews: [['copilot', 'APPROVED', true, 'old']], events: [['reviewed', 'Copilot'], ['review_requested', 'Copilot']] }],
@@ -99,7 +106,7 @@ test('scheduled recovery leaves unanswered waits and other statuses unchanged', 
     change(f);
     await recover(f);
     assert.deepEqual(f.calls, [], name);
-    assert.deepEqual(f.labelCalls, [], name);
+    assert.deepEqual(f.labelCalls.filter((call) => ![call[1]].flat().includes('approved:agent')), [], name);
     assert.deepEqual(f.requests, [], name);
   }
 });
