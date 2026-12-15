@@ -1,0 +1,19 @@
+name: Rerun unstarted
+description: Rerun, once, each job of a completed merge group run that GitHub cancelled because no runner took it.
+inputs:
+  automation-token:
+    description: "Token that reruns the jobs"
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
+          const { rerunUnstarted } = require(`${process.env.ACTION_PATH}/rerun-unstarted.js`)
+          await rerunUnstarted({ github, context, core })
