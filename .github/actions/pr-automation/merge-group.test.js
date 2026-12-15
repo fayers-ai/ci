@@ -149,3 +149,33 @@ test('a merge group copies a PR head state that stays pending after the re-reads
   assert.equal(states['group codeowner-review'], 'pending');
   assert.equal(waits.length, 12);
 });
+
+test('a merge group waits and retries a rate-limited PR read, and not another 403', async () => {
+  const waits = [];
+  const limited = Object.assign(new Error('API rate limit exceeded'), { status: 403, response: { headers: { 'retry-after': '7' } } });
+  let calls = 0;
+  const getPr = async () => {
+    if (calls++ === 0) throw limited;
+    return { data: { base: { ref: 'release/1.x' }, head: { sha: 'head' }, labels: [] } };
+  };
+  await run(QUEUE_REF, { getPr, delay: async (ms) => waits.push(ms) });
+  assert.deepEqual(waits, [7000]);
+  const forbidden = Object.assign(new Error('Resource not accessible'), { status: 403 });
+  await assert.rejects(run(QUEUE_REF, { getPr: async () => { throw forbidden; } }), /not accessible/);
+});
+
+test('a merge group waits until the hourly limit resets, up to the cap, and fails past it', async () => {
+  const limitedUntil = (seconds) => Object.assign(new Error('API rate limit exceeded'), { status: 403, response: { headers: { 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + seconds) } } });
+  const failOnce = (error) => {
+    let calls = 0;
+    return async () => {
+      if (calls++ === 0) throw error;
+      return { data: { base: { ref: 'release/1.x' }, head: { sha: 'head' }, labels: [] } };
+    };
+  };
+  const waits = [];
+  await run(QUEUE_REF, { getPr: failOnce(limitedUntil(1200)), delay: async (ms) => waits.push(ms) });
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 1200000 && waits[0] <= 1202000);
+  await assert.rejects(run(QUEUE_REF, { getPr: failOnce(limitedUntil(3000)), delay: async () => {} }), /rate limit/);
+});

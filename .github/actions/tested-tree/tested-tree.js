@@ -49,4 +49,4 @@ async function testedTree({ github, repo, eventName, payload, workflowRef, sleep
   return false;
 }
 
-module.exports = { testedTree, treeOf };
+module.exports = { testedTree, treeOf, retried };
