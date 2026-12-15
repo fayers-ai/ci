@@ -1,0 +1,49 @@
+const { ownerLogin, TIERS } = require('../tiers.js');
+const { adrTierLabels, changesAdr } = require('../adr/tier.js');
+const { copilotApprovedOwnerPr, demoteHumanTier, localReviewed, reviewTier } = require('../copilot-review.js');
+const { syncLabel, labelledByBot, removeLabel } = require('../label-pr.js');
+
+const [AGENT, HUMAN, MAINTAINERS] = ['review:agent', 'review:human', 'review:maintainers'];
+const asHuman = (names) => names.map((name) => (name === AGENT ? HUMAN : name));
+
+/** The tier labels of a PR whose trusted `review-tier` status sets `tier`. The tier is the strictest of the status tier and the tier labels a person added, with review:human in place of review:agent on a PR that changes an adr folder. Automation mirrors the tier as a label and removes the other tier labels it added. The tier counts as review:human in place of review:agent while the head has no kept local-review success. */
+async function statusTierLabels({ github, context, core, pr, names, target }, tier) {
+  const added = [];
+  for (const name of names.filter((label) => Object.hasOwn(TIERS, label) && label !== tier)) {
+    if (await labelledByBot(github, target, name)) await removeLabel(github, core, target, name);
+    else added.push(name);
+  }
+  const strictest = Object.keys(TIERS).findLast((name) => name === tier || added.includes(name));
+  const effective = strictest === AGENT && (await changesAdr({ github, context, pr })) ? HUMAN : strictest;
+  await syncLabel({ github, core, target, names, label: TIERS[effective].label, active: true });
+  const result = [...names.filter((name) => !Object.hasOwn(TIERS, name)), effective];
+  return effective === AGENT && !(await localReviewed({ github, context, pr, kept: true })) ? asHuman(result) : result;
+}
+
+/** The tier labels on the PR, from a trusted `review-tier` status when the PR has one, else from its labels. review:agent counts as review:maintainers unless the repo owner added it last, `ownerApprovedAfter` holds for when it was added, or Copilot approved the owner's PR, and automation then adds review:maintainers. In those cases it counts as review:human while the head has no local-review success. A Copilot-approved owner PR without a tier label gets review:agent, and one with review:human moves to review:agent. */
+async function ownerTierLabels({ github, context, core, pr, ownerApprovedAfter }) {
+  const names = (pr.labels ?? []).map(({ name }) => name);
+  const target = { ...context.repo, issue_number: pr.number };
+  const [agent, maintainers] = [TIERS[AGENT].label, TIERS[MAINTAINERS].label];
+  const tier = await reviewTier({ github, context, pr });
+  if (tier) return statusTierLabels({ github, context, core, pr, names, target }, tier);
+  const adr = await adrTierLabels({ github, context, core, pr, names });
+  if (adr) return adr;
+  const demoted = await demoteHumanTier({ github, context, core, pr, names, target });
+  if (demoted) return demoted;
+  if (!names.some((name) => Object.hasOwn(TIERS, name))) {
+    if (!(await copilotApprovedOwnerPr({ github, context, pr }))) return names;
+    await syncLabel({ github, core, target, names, label: agent, active: true });
+    return [...names, agent.name];
+  }
+  if (!names.includes(agent.name)) return names;
+  const events = await github.paginate(github.rest.issues.listEvents, { ...context.repo, issue_number: pr.number, per_page: 100 });
+  const labeled = events.findLast((event) => event.event === 'labeled' && event.label.name === agent.name);
+  const owned = labeled?.actor?.login.toLowerCase() === ownerLogin(context.repo) || (await ownerApprovedAfter(labeled?.created_at)) || (await copilotApprovedOwnerPr({ github, context, pr }));
+  if (owned && !(await localReviewed({ github, context, pr, kept: true }))) return asHuman(names);
+  const removed = owned && names.includes(maintainers.name) && (await labelledByBot(github, target, maintainers.name));
+  await syncLabel({ github, core, target, names, label: maintainers, active: !owned });
+  return removed ? names.filter((name) => name !== maintainers.name) : [...new Set([...names, ...(owned ? [] : [maintainers.name])])];
+}
+
+module.exports = { ownerTierLabels };

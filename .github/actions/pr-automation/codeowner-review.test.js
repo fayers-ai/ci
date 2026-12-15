@@ -11,7 +11,7 @@ const CODEOWNERS = `*.md @${OWNER}\n/src/*/prompts/**/rules/ @${OWNER} @friend\n
 const COPILOT_RECOMMENDS = ['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Approval recommended'];
 const COPILOT_CHANGES = { copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'COMMENTED', true, 'abc', '### Changes recommended']] };
 
-function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [], localReview = 'success', unresolvedThreads = false }) {
+function fixture({ author, files, reviews = [], labels = ['review:agent'], branch = 'feature', requested = [], draft = false, permission = 'none', codeowners = CODEOWNERS, events = [], suites = [], createdAt = '2020-01-01T00:00:00Z', copilotComments = [], eventName = 'pull_request', copilotApproved = true, labelEvents = labels.filter((name) => name.startsWith('review:')).map((name) => [name, OWNER, '2020-01-01T00:00:00Z']), comments = [], collaborators = {}, activities = [], diffs = {}, authorType = 'User', requestedTeams = [], localReview = 'success', unresolvedThreads = false, tierStatuses = {} }) {
   reviews = [...(copilotApproved ? [COPILOT_RECOMMENDS] : []), ...reviews];
   const calls = [];
   const labelCalls = [];
@@ -39,6 +39,7 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
           const state = typeof localReview === 'object' ? localReview?.[ref] : localReview;
           return { data: { statuses: state ? [{ context: 'local-review', state }] : [] } };
         },
+        listCommitStatusesForRef: { items: ({ ref }) => (tierStatuses[ref] ?? []).map(([description, login, state = 'success']) => ({ context: 'review-tier', state, description, creator: { login } })) },
         getCollaboratorPermissionLevel: async ({ username }) => ({ data: { permission: collaborators[username] ?? permission } }),
         listActivities: async ({ owner, repo, ref, activity_type }) => ({ data: owner === 'owner' && repo === 'r' && ref === branch && !activity_type ? activities.map(([after, timestamp, type = 'push', before]) => ({ before, after, timestamp, activity_type: type })) : [] }),
         compareCommitsWithBasehead: async ({ owner, repo, basehead }) => {
@@ -782,6 +783,41 @@ test('a PR that changes a file in a docs adr folder moves from review:agent to r
     await gate(f);
     assert.deepEqual([f.calls.map(([, , state]) => state), f.labelCalls.filter(([call, arg]) => (call === 'addLabels' || call === 'removeLabel') && String(arg).startsWith('review:'))], [['pending'], [['addLabels', ['review:human']], ['removeLabel', 'review:agent']]], file);
   }
+});
+
+const tierLabelCalls = (f) => f.labelCalls.filter(([call, arg]) => (call === 'addLabels' || call === 'removeLabel') && String(arg).startsWith('review:'));
+
+test('a review-tier status from the repo owner or a CI app sets the tier and its label, and one from anyone else does not', async () => {
+  for (const [name, statuses, expected, labels] of [
+    ['owner agent', [['agent', OWNER]], 'success', [['addLabels', ['review:agent']]]],
+    ['app agent', [['agent', `${apps[0]}[bot]`]], 'success', [['addLabels', ['review:agent']]]],
+    ['owner human', [['human', OWNER]], 'pending', [['addLabels', ['review:human']]]],
+    ['newest trusted status wins', [['human', OWNER], ['agent', OWNER]], 'pending', [['addLabels', ['review:human']]]],
+    ['collaborator agent', [['agent', 'friend']], 'pending', []],
+    ['failed owner status', [['agent', OWNER, 'failure']], 'pending', []],
+  ]) {
+    const f = tiered({ labels: [], tierStatuses: { abc: statuses } });
+    await gate(f);
+    assert.deepEqual([f.calls.map(([, , state]) => state), tierLabelCalls(f)], [[expected], labels], name);
+  }
+});
+
+test('a review-tier status on an earlier head holds while the diff since is kept, and else its bot-mirrored review:agent label counts as review:maintainers', async () => {
+  const activities = [['old', BEFORE, 'branch_creation', '0'.repeat(40)], ['abc', PUSHED, 'force_push', 'old']];
+  for (const [name, head, expected, labels] of [
+    ['kept', KEPT_DIFF, 'success', []],
+    ['changed', [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@\n+c' }], 'pending', [['addLabels', ['review:maintainers']]]],
+  ]) {
+    const f = tiered({ labels: ['review:agent'], labelEvents: [['review:agent', 'github-actions[bot]', PUSHED]], activities, diffs: { abc: head, old: KEPT_DIFF }, tierStatuses: { old: [['agent', OWNER]] } });
+    await gate(f);
+    assert.deepEqual([f.calls.map(([, , state]) => state), tierLabelCalls(f)], [[expected], labels], name);
+  }
+});
+
+test('a review-tier status of agent counts as review:human on a PR that changes a file in a docs adr folder', async () => {
+  const f = tiered({ labels: [], files: ['docs/adr/0001-x.md'], tierStatuses: { abc: [['agent', OWNER]] } });
+  await gate(f);
+  assert.deepEqual([f.calls.map(([, , state]) => state), tierLabelCalls(f)], [['pending'], [['addLabels', ['review:human']]]]);
 });
 
 test('a PR that changes no file in an adr folder keeps review:agent', async () => {
