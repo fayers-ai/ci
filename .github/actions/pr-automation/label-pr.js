@@ -70,18 +70,20 @@ async function ensureLabel(github, core, { owner, repo }, { name, color, descrip
   }
 }
 
-async function labelledByBot(github, target, name) {
-  const events = await github.paginate(github.rest.issues.listEvents, { ...target, per_page: 100 });
+async function labelledByBot(github, target, name, eventsCache = new Map()) {
+  const key = `${target.owner}/${target.repo}#${target.issue_number}`;
+  if (!eventsCache.has(key)) eventsCache.set(key, github.paginate(github.rest.issues.listEvents, { ...target, per_page: 100 }));
+  const events = await eventsCache.get(key);
   return events.findLast(({ event, label }) => event === 'labeled' && label.name === name)?.actor.login === BOT_LOGIN;
 }
 
-async function syncLabel({ github, removeClient = github, core, target, names, label, active }) {
+async function syncLabel({ github, removeClient = github, core, target, names, label, active, eventsCache }) {
   const labelled = names.includes(label.name);
   if (active && !labelled) {
     await ensureLabel(github, core, target, label);
     await addLabels(github, core, target, [label.name]);
     if (isBlockedLabel(label.name)) await dequeue(removeClient, core, target, label.name);
-  } else if (!active && labelled && await labelledByBot(github, target, label.name)) {
+  } else if (!active && labelled && await labelledByBot(github, target, label.name, eventsCache)) {
     await removeLabel(removeClient, core, target, label.name);
   }
 }

@@ -2,14 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { labelConflicts, clearStateLabels } = require('./label-conflicts.js');
 
-async function run({ mergeable, labels = [], reviewDecision = null, reviews = [], actor = 'github-actions[bot]', open = [], rules = [], runs = [], commitStatuses = [], statuses = [], payload = { pull_request: { number: 7, head: { sha: 'abc' }, base: { ref: 'main' } } }, eventName }) {
+async function run({ mergeable, labels = [], reviewDecision = null, reviews = [], actor = 'github-actions[bot]', open = [], rules = [], runs = [], commitStatuses = [], statuses = [], reads = [], payload = { pull_request: { number: 7, head: { sha: 'abc' }, base: { ref: 'main' } } }, eventName }) {
   const changes = [];
   const states = [].concat(mergeable);
   const record = (kind) => async (args) => changes.push([kind, args.issue_number, args.labels ?? args.name]);
   const labelEvent = (login, name = 'blocked') => ({ event: 'labeled', label: { name }, actor: { login } });
   const github = {
     graphql: async () => ({ repository: { pullRequest: { reviewDecision, latestOpinionatedReviews: { nodes: reviews }, mergeable: states.shift() ?? 'UNKNOWN', labels: { nodes: labels.map((name) => ({ name })) } } } }),
-    paginate: async (method) => ({ pulls: open, rules, checks: runs })[method] ?? [...labels.flatMap((name) => [labelEvent('someone', name), labelEvent(actor, name)]), labelEvent('someone', 'other')],
+    paginate: async (method) => {
+      reads.push(method);
+      return ({ pulls: open, rules, checks: runs })[method] ?? [...labels.flatMap((name) => [labelEvent('someone', name), labelEvent(actor, name)]), labelEvent('someone', 'other')];
+    },
     rest: { pulls: { list: 'pulls', get: async ({ pull_number }) => ({ data: { head: { sha: `head${pull_number}` }, labels: labels.map((name) => ({ name })) } }) }, repos: { getCombinedStatusForRef: async () => ({ data: { statuses: commitStatuses } }), getBranchRules: 'rules', createCommitStatus: async ({ sha, context: name, state }) => statuses.push([name, sha, state]) }, checks: { listForRef: 'checks' }, issues: { createLabel: record('createLabel'), addLabels: record('addLabels'), removeLabel: () => assert.fail('removal must use the token client') } },
   };
   const removeClient = { graphql: async () => ({ repository: { pullRequest: { id: 'PR', isInMergeQueue: false } } }), rest: { issues: { removeLabel: record('removeLabel') } } };
@@ -113,6 +116,20 @@ test('a scheduled run rechecks only the open PRs labelled with merge conflicts',
   const open = [{ number: 3, head: { sha: 'a' }, base: { ref: 'main' }, labels: [{ name: 'blocked:conflicts' }] }, { number: 4, head: { sha: 'b' }, base: { ref: 'main' }, labels: [] }];
   const changes = await run({ mergeable: ['MERGEABLE', 'MERGEABLE'], labels: ['blocked:conflicts'], open, payload: {}, eventName: 'schedule' });
   assert.deepEqual(changes, [['removeLabel', 3, 'blocked:conflicts']]);
+});
+
+test('a scheduled run reads the branch rules once and skips a PR whose mergeable state stays unknown', async () => {
+  const open = [3, 4, 5].map((number) => ({ number, head: { sha: `sha${number}` }, base: { ref: 'main' }, labels: [{ name: 'blocked:conflicts' }] }));
+  const reads = [];
+  const changes = await run({ mergeable: ['MERGEABLE', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN', 'MERGEABLE'], labels: ['blocked:conflicts'], rules: required, open, reads, payload: {}, eventName: 'schedule' });
+  assert.deepEqual(changes, [['removeLabel', 3, 'blocked:conflicts'], ['removeLabel', 5, 'blocked:conflicts']]);
+  assert.equal(reads.filter((method) => method === 'rules').length, 1);
+});
+
+test('a PR has its label events read once per run', async () => {
+  const reads = [];
+  await run({ mergeable: 'MERGEABLE', labels: ['blocked:conflicts', 'blocked'], reads });
+  assert.equal(reads.filter((method) => method === undefined).length, 1);
 });
 
 test('a closed PR loses every bot-managed state label it has', async () => {
