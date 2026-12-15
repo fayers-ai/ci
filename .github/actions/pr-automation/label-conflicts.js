@@ -28,8 +28,9 @@ async function fetchPr(github, context, number, delay) {
   }
 }
 
-async function requiredCheckFailed(github, repo, { head, base }) {
-  const rules = await github.paginate(github.rest.repos.getBranchRules, { ...repo, branch: base.ref, per_page: 100 });
+async function requiredCheckFailed(github, repo, { head, base }, rulesCache = new Map()) {
+  if (!rulesCache.has(base.ref)) rulesCache.set(base.ref, github.paginate(github.rest.repos.getBranchRules, { ...repo, branch: base.ref, per_page: 100 }));
+  const rules = await rulesCache.get(base.ref);
   const required = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
   const runs = required.length ? await github.paginate(github.rest.checks.listForRef, { ...repo, ref: head.sha, per_page: 100 }) : [];
   const newest = new Map();
@@ -56,18 +57,21 @@ async function labelConflicts({ github, removeClient = github, context, core, de
     ? [payload.pull_request]
     : (await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', base: ref.replace('refs/heads/', ''), per_page: 100 })).filter((pr) => (!headSha || pr.head.sha === headSha) && (context.eventName !== 'schedule' || pr.labels.some(({ name }) => name === CONFLICTS_LABEL.name)));
 
+  const rulesCache = new Map();
+  const eventsCache = new Map();
   for (const listed of prs) {
     const { number } = listed;
     const pr = await fetchPr(github, context, number, delay);
+    if (pr.mergeable === 'UNKNOWN' && context.eventName === 'schedule') continue;
     const names = pr.labels.nodes.map(({ name }) => name);
     const target = { ...repo, issue_number: number };
-    const failed = await requiredCheckFailed(github, repo, listed);
+    const failed = await requiredCheckFailed(github, repo, listed, rulesCache);
 
     if (pr.mergeable !== 'UNKNOWN') {
-      await syncLabel({ github, removeClient, core, target, names, label: CONFLICTS_LABEL, active: pr.mergeable === 'CONFLICTING' });
+      await syncLabel({ github, removeClient, core, target, names, label: CONFLICTS_LABEL, active: pr.mergeable === 'CONFLICTING', eventsCache });
     }
-    await syncLabel({ github, removeClient, core, target, names, label: CHECKS_LABEL, active: failed });
-    if (names.includes(BLOCKED_LABEL.name) && clearsBlock(pr, failed) && await labelledByBot(github, target, BLOCKED_LABEL.name) && !names.includes(DEPENDENCIES_LABEL.name)) {
+    await syncLabel({ github, removeClient, core, target, names, label: CHECKS_LABEL, active: failed, eventsCache });
+    if (names.includes(BLOCKED_LABEL.name) && clearsBlock(pr, failed) && await labelledByBot(github, target, BLOCKED_LABEL.name, eventsCache) && !names.includes(DEPENDENCIES_LABEL.name)) {
       await removeLabel(removeClient, core, target, BLOCKED_LABEL.name);
     }
     await syncUnblocked({ github, repo, number });
