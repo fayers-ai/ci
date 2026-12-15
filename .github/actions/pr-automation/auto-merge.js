@@ -1,4 +1,5 @@
 const { HOLD_MARKER } = require('./copilot-review.js');
+const { listReviews } = require('./data/pr-data.js');
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT } = require('./sync-project-status.js');
 const { APPROVAL_COMMENT, ownerLogin } = require('./tiers.js');
 
@@ -39,7 +40,7 @@ async function resumeAutoMerge({ github, context, core }) {
   }
   const owner = ownerLogin(context.repo);
   const since = Date.parse(hold.created_at);
-  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const reviews = await listReviews(github, context.repo, pr.number);
   const approved =
     comments.some((comment) => comment.user?.login.toLowerCase() === owner && comment.user.type !== 'Bot' && comment.body?.trim().toLowerCase() === APPROVAL_COMMENT && Date.parse(comment.created_at) > since) ||
     reviews.some((review) => review.user?.login.toLowerCase() === owner && review.state === 'APPROVED' && Date.parse(review.submitted_at) > since);

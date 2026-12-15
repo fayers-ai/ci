@@ -1,6 +1,7 @@
 const { findPr, listOpen, PR_FIELDS, writerReviews, changesRequested, hasOwnerApproval } = require('./sync-project-status.js');
 const { isBlockedLabel, syncUnblocked, REASON_PREFIX } = require('../blocked/blocked.js');
 const { dequeue } = require('./merge-group.js');
+const { listFiles } = require('./data/pr-data.js');
 const { hasUnresolvedThreads } = require('./threads/threads.js');
 
 const BLOCKED_LABEL = { name: 'blocked', color: 'd73a4a', description: 'Open dependencies or changes requested' };
@@ -120,7 +121,7 @@ function matchesLabel(configs, files) {
 
 /** Adds matching area labels and removes stale bot-added ones one by one, never replacing the whole label set. */
 async function labelArea({ github, core, target, labels, config }) {
-  const files = (await github.paginate(github.rest.pulls.listFiles, { owner: target.owner, repo: target.repo, pull_number: target.issue_number, per_page: 100 })).map(({ filename }) => filename);
+  const files = (await listFiles(github, { owner: target.owner, repo: target.repo }, target.issue_number)).map(({ filename }) => filename);
   const add = [];
   for (const [name, configs] of Object.entries(config ?? {})) {
     if (matchesLabel(configs, files)) {

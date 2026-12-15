@@ -3,6 +3,7 @@ const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotW
 const { ownerTierLabels } = require('./tier/labels.js'), { withAgentApproved } = require('./agent/approved.js');
 const { syncLabel, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { fetchHasUnresolvedThreads } = require('./threads/threads.js');
+const { listFiles, listReviews } = require('./data/pr-data.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
 const { apps } = require('../../repos.json');
@@ -239,7 +240,7 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
   }
   let loadedComments, loadedReviews;
   const comments = () => (loadedComments ??= github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pr.number, per_page: 100 }));
-  const allReviews = () => (loadedReviews ??= github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 }));
+  const allReviews = () => (loadedReviews ??= listReviews(github, context.repo, pr.number));
   const reviews = async () => (await allReviews()).filter((review) => !isCopilotReview(review));
   const ownerPr = isOwnerPr(context, pr);
   const { state, description, tier } = await tierResult(await withAgentApproved({ github, context, core, pr }, await ownerTierLabels({ github, context, core, pr, ownerApprovedAfter: (time) => ownerApprovedAfter({ github, context, pr, reviews }, time) })), (needed) => approved({ github, teamClient, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed), ownerPr);
@@ -256,7 +257,7 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
   const wait = askOwner && state === 'pending' && (await contributorWait({ github, context, pr, reviews: await allReviews() }));
   const askTeam = wantsTeam(tier, askOwner);
   if (wait || askTeam) return [state, wait || description, [], await reviewed(), askTeam];
-  const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const files = await listFiles(github, context.repo, pr.number, pr.head?.sha);
   const extraRules = parseCodeOwners(process.env.REVIEW_OWNERS ?? '', repoOwner);
   const excluded = [pr.user.login.toLowerCase(), repoOwner];
   const owners = [...new Set(files.flatMap(({ filename, previous_filename }) => [filename, previous_filename].filter(Boolean)).flatMap((path) => ownersOf(extraRules, path) ?? []))].filter((login) => !excluded.includes(login));
@@ -294,7 +295,7 @@ async function evaluateMinReviews({ github, context, pr }) {
   if (needed === 0) {
     return null;
   }
-  const reviews = (await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 })).filter((review) => !isCopilotReview(review));
+  const reviews = (await listReviews(github, context.repo, pr.number)).filter((review) => !isCopilotReview(review));
   const author = pr.user.login.toLowerCase();
   const approvals = [...latestReviews(reviews)].filter(([login, { state }]) => login !== author && state === 'APPROVED').length;
   return approvals >= needed ? null : ['pending', `Needs ${needed} approval${needed > 1 ? 's' : ''} (${approvals} so far)`];
@@ -331,7 +332,7 @@ async function unrequestOwners({ github, context, core, pr, keep }) {
     return;
   }
   const repoOwner = ownerLogin(context.repo);
-  const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const files = await listFiles(github, context.repo, pr.number, pr.head?.sha);
   const paths = files.flatMap(({ filename, previous_filename }) => [filename, previous_filename].filter(Boolean));
   const ruleSets = [parseCodeOwners(process.env.REVIEW_OWNERS ?? '', repoOwner), await readCodeOwners(github, context.repo, pr.base.ref)];
   const owners = new Set([repoOwner, ...paths.flatMap((path) => ruleSets.flatMap((rules) => ownersOf(rules, path) ?? []))]);
