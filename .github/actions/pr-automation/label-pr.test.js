@@ -25,7 +25,7 @@ test('missing body does not throw', () => {
   assert.equal(hasBreakingChange('feat: add widget', undefined), false);
 });
 
-function blockedFixture({ threads = [], reviewDecision = null, reviews = [], labels = [], events = [], state = 'OPEN', createLabelError = null, existingLabel = {}, updateLabelError = null }) {
+function blockedFixture({ threads = [], reviewDecision = null, reviews = [], labels = [], events = [], state = 'OPEN', createLabelError = null, existingLabel = {}, updateLabelError = null, ownerApproved = false, approvedTier = 'review:human' }) {
   const calls = [];
   let created;
   const issues = {
@@ -64,7 +64,7 @@ function blockedFixture({ threads = [], reviewDecision = null, reviews = [], lab
     rest: {
       issues,
       pulls: { get: async ({ pull_number }) => ({ data: { head: { sha: `head${pull_number}` }, labels: labels.map((name) => ({ name })) } }) },
-      repos: { getCombinedStatusForRef: async () => ({ data: { statuses: [] } }), createCommitStatus: async ({ sha, context: name, state }) => statuses.push([name, sha, state]) },
+      repos: { getCombinedStatusForRef: async () => ({ data: { statuses: ownerApproved ? [{ context: 'codeowner-review', state: 'success', description: `Review tier ${approvedTier} met` }] : [] } }), createCommitStatus: async ({ sha, context: name, state }) => statuses.push([name, sha, state]) },
     },
   };
   const statuses = [];
@@ -96,6 +96,24 @@ test('an unresolved, current review thread labels the PR blocked, and resolved o
     await labelBlocked({ github: f.github, context: f.context, core: f.core });
     assert.deepEqual(f.calls, expected, JSON.stringify(threads));
   }
+});
+
+test('an unresolved thread no longer labels a PR the owner approved at the review:human tier', async () => {
+  const f = blockedFixture({ threads: [[false, false]], ownerApproved: true });
+  await labelBlocked(f);
+  assert.deepEqual(f.calls, []);
+});
+
+test('an unresolved thread no longer labels a PR a maintainer approved at the review:maintainers tier', async () => {
+  const f = blockedFixture({ threads: [[false, false]], ownerApproved: true, approvedTier: 'review:maintainers' });
+  await labelBlocked(f);
+  assert.deepEqual(f.calls, []);
+});
+
+test('an unresolved thread still labels a PR that met only the review:agent tier', async () => {
+  const f = blockedFixture({ threads: [[false, false]], ownerApproved: true, approvedTier: 'review:agent' });
+  await labelBlocked({ github: f.github, context: f.context, core: f.core });
+  assert.deepEqual(f.calls.at(-1), ['addLabels', ['blocked:threads']]);
 });
 
 test('the threads label that automation added is removed once no thread is unresolved', async () => {

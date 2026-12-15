@@ -15,6 +15,12 @@ test('an open PR with an unresolved review thread is In Progress, even when appr
   assert.equal(resolveStatus({ ...openPr, ...resolved }), '432b1b61');
 });
 
+test('an approved PR with an unresolved review thread is In Review when a human approval lets the thread bypass', () => {
+  const unresolved = { reviewThreads: { nodes: [{ isResolved: false, isOutdated: false }] } };
+  assert.equal(resolveStatus({ ...openPr, ...reviewedAs('APPROVED'), ...unresolved }, true, true), resolveStatus({ ...openPr, ...reviewedAs('APPROVED') }, true));
+  assert.equal(resolveStatus({ ...openPr, ...unresolved }, false, false), '47fc9ee4');
+});
+
 test('a human review comment on the head commit keeps an open PR In Progress until the author pushes or re-requests review', () => {
   const review = (over = {}) => ({ state: 'COMMENTED', body: 'Please rename this', author: { login: 'rev', __typename: 'User' }, commit: { oid: 'head' }, ...over });
   const pr = (reviews, over = {}) => ({ ...openPr, headRefOid: 'head', author: { login: 'me' }, reviewRequests: { nodes: [] }, reviews: { nodes: reviews }, ...over });
@@ -131,6 +137,10 @@ test('the project status sync runs on every PR event and the workflow runs the c
   assert.match(step, /\n        inputs.event-name == 'pull_request' \|\|\n/);
   assert.equal(step.match(/workflow_run.name\)/g).length, 1);
   assert.ok(step.includes(actionStep('Codeowner review gate').match(/\(inputs.event-name == 'workflow_run' && contains\(fromJSON\('[^']*'\), github.event.workflow_run.name\)\)/)[0]));
+});
+
+test('blocked labelling also runs on a review, so an approval clears the threads label', () => {
+  assert.match(actionStep('Label blocked PR'), /\n        inputs.event-name == 'pull_request_review' \|\|\n/);
 });
 
 test('blocked labelling runs on every open PR event and cannot skip the later steps', () => {

@@ -1,4 +1,5 @@
 const { RELEASE_BRANCH_PREFIX } = require('../../scripts/constants.js');
+const { TIERS } = require('./tiers.js');
 const { THREADS_FIELDS, hasUnresolvedThreads } = require('./threads/threads.js');
 
 // Re-derive these IDs with: gh project field-list 1 --owner fayers-ai --format json
@@ -37,19 +38,26 @@ async function hasReviewRequirements(github, repo, sha) {
   return statuses.some(({ context, state }) => context === CODEOWNER_REVIEW_CONTEXT && state === 'success');
 }
 
+/** Whether the codeowner-review status on `sha` shows a human approval, at the review:human or review:maintainers tier. */
+async function hasOwnerApproval(github, repo, sha) {
+  const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...repo, ref: sha });
+  const met = ['review:human', 'review:maintainers'].map((name) => `Review tier ${TIERS[name].label.name} met`);
+  return statuses.some(({ context, state, description }) => context === CODEOWNER_REVIEW_CONTEXT && state === 'success' && met.includes(description));
+}
+
 function isApproved(pr, requirementsMet) {
   const states = (pr.latestOpinionatedReviews?.nodes ?? []).map(({ state }) => state);
   return requirementsMet && !states.includes('CHANGES_REQUESTED');
 }
 
-function resolveStatus(pr, requirementsMet) {
+function resolveStatus(pr, requirementsMet, threadsBypassed = false) {
   if (pr.state !== 'OPEN') {
     return STATUS_OPTION.DONE;
   }
   if (pr.isInMergeQueue) {
     return STATUS_OPTION.IN_QUEUE;
   }
-  if (pr.isDraft || hasUnresolvedThreads(pr)) {
+  if (pr.isDraft || (hasUnresolvedThreads(pr) && !threadsBypassed)) {
     return STATUS_OPTION.IN_PROGRESS;
   }
   return isApproved(pr, requirementsMet) ? STATUS_OPTION.APPROVED : STATUS_OPTION.REVIEW;
@@ -183,7 +191,8 @@ async function syncPr(github, repo, pr, core) {
     core.info(`Release PR #${pr.number} is not on the board: skipping.`);
     return;
   }
-  await setStatus(github, pr, resolveStatus(pr, await hasReviewRequirements(github, repo, pr.headRefOid)));
+  const approved = await hasOwnerApproval(github, repo, pr.headRefOid);
+  await setStatus(github, pr, resolveStatus(pr, await hasReviewRequirements(github, repo, pr.headRefOid), approved));
   if (pr.state === 'OPEN') {
     for (const issue of (pr.closingIssuesReferences?.nodes ?? []).filter(({ state }) => state === 'OPEN')) {
       await setStartDate(github, { ...issue, issue: { owner: issue.repository.owner.login, repo: issue.repository.name, number: issue.number } });
@@ -305,4 +314,4 @@ async function sync({ github, context, core }) {
   await syncPr(github, context.repo, pr, core);
 }
 
-module.exports = { PROJECT_ID, STATUS_FIELD_ID, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, listOpen, PR_FIELDS, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, resolveStatus, setStatus, sync };
+module.exports = { PROJECT_ID, STATUS_FIELD_ID, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, listOpen, PR_FIELDS, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, hasOwnerApproval, resolveStatus, setStatus, sync };
