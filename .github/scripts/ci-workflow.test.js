@@ -111,6 +111,7 @@ test('upgrade-smoke.yml splits the macOS tests over macos-shards jobs and keeps 
   assert.ok(smoke.includes('          if [ "$SHARDS" -gt 1 ]; then\n            export TEST_SHARD="$SHARD/$SHARDS"\n          fi\n'));
   assert.ok(smoke.includes('TEST_SHARD: ${{ matrix.shard }}/${{ inputs.macos-shards }}'));
   assert.ok(smoke.includes('shard: ${{ fromJSON(needs.plan.outputs.shards) }}'));
+  assert.ok(smoke.indexOf('      - id: shards\n') > 0 && smoke.indexOf('      - id: shards\n') < smoke.indexOf('      - id: plan\n'));
   assert.match(smoke, /^ {2}upgrade-smoke-macos-result:\n {4}name: upgrade-smoke \(macos-latest\)\n {4}needs: \[plan, upgrade-smoke-macos, upgrade-smoke-macos-shards\]\n/m);
 });
 

@@ -242,6 +242,13 @@ jobs:
       macos: ${{ steps.plan.outputs.macos }}
       shards: ${{ steps.shards.outputs.shards }}
     steps:
+      - id: shards
+        name: List the extra macOS shards
+        env:
+          SHARDS: ${{ inputs.macos-shards }}
+        run: |
+          list="$(seq 2 "$SHARDS" | jq -sc . 2>/dev/null || echo '[]')"
+          echo "shards=$list" >> "$GITHUB_OUTPUT"
       - id: plan
         name: Pick the jobs to run
         env:
@@ -257,13 +264,6 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/$WORKFLOW_REPO/$WORKFLOW_SHA/.github/scripts/upgrade-smoke/plan.sh" -o "$RUNNER_TEMP/upgrade-smoke-plan.sh"
           sh "$RUNNER_TEMP/upgrade-smoke-plan.sh" > "$RUNNER_TEMP/plan"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan"
-      - id: shards
-        name: List the extra macOS shards
-        env:
-          SHARDS: ${{ inputs.macos-shards }}
-        run: |
-          list="$(seq 2 "$SHARDS" | jq -sc . 2>/dev/null || echo '[]')"
-          echo "shards=$list" >> "$GITHUB_OUTPUT"
 
   upgrade-smoke-macos:
     name: upgrade-smoke (macos-latest shard 1)
