@@ -50,7 +50,7 @@ function clearsBlock(pr, failed) {
   return pr.mergeable === 'MERGEABLE' && !failed && !changesRequested(pr, writerReviews(pr));
 }
 
-async function labelConflicts({ github, removeClient = github, context, core, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+async function labelConflicts({ github, removeClient = github, context, core, syncStatus = true, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const { payload, repo, ref } = context;
   const headSha = (payload.workflow_run ?? payload.check_run)?.head_sha;
   const prs = payload.pull_request
@@ -74,7 +74,9 @@ async function labelConflicts({ github, removeClient = github, context, core, de
     if (names.includes(BLOCKED_LABEL.name) && clearsBlock(pr, failed) && await labelledByBot(github, target, BLOCKED_LABEL.name, eventsCache) && !names.includes(DEPENDENCIES_LABEL.name)) {
       await removeLabel(removeClient, core, target, BLOCKED_LABEL.name);
     }
-    await syncUnblocked({ github, repo, number });
+    if (syncStatus) {
+      await syncUnblocked({ github, repo, number });
+    }
   }
 }
 

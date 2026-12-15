@@ -144,7 +144,7 @@ async function label({ github, context, core }) {
   await addLabels(github, core, { ...context.repo, issue_number: pr.number }, ['breaking']);
 }
 
-async function labelBlocked({ github, removeClient = github, context, core }) {
+async function labelBlocked({ github, removeClient = github, context, core, syncStatus = true }) {
   const pr = await findPr(github, context, core);
   if (pr?.state !== 'OPEN') {
     return;
@@ -152,7 +152,9 @@ async function labelBlocked({ github, removeClient = github, context, core }) {
   const names = pr.labels.nodes.map(({ name }) => name);
   await syncLabel({ github, removeClient, core, target: { ...context.repo, issue_number: pr.number }, names, label: CHANGES_REQUESTED_LABEL, active: changesRequested(pr, writerReviews(pr)) });
   await syncLabel({ github, removeClient, core, target: { ...context.repo, issue_number: pr.number }, names, label: THREADS_LABEL, active: await threadsBlock(github, context.repo, pr) });
-  await syncUnblocked({ github, repo: context.repo, number: pr.number });
+  if (syncStatus) {
+    await syncUnblocked({ github, repo: context.repo, number: pr.number });
+  }
 }
 
 /** Scheduled repair of the threads label on every open PR, for review events that were lost. */

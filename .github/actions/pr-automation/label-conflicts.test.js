@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { labelConflicts, clearStateLabels } = require('./label-conflicts.js');
 
-async function run({ mergeable, labels = [], reviewDecision = null, reviews = [], actor = 'github-actions[bot]', open = [], rules = [], runs = [], commitStatuses = [], statuses = [], reads = [], payload = { pull_request: { number: 7, head: { sha: 'abc' }, base: { ref: 'main' } } }, eventName }) {
+async function run({ mergeable, labels = [], reviewDecision = null, reviews = [], actor = 'github-actions[bot]', open = [], rules = [], runs = [], commitStatuses = [], statuses = [], reads = [], payload = { pull_request: { number: 7, head: { sha: 'abc' }, base: { ref: 'main' } } }, eventName, syncStatus }) {
   const changes = [];
   const states = [].concat(mergeable);
   const record = (kind) => async (args) => changes.push([kind, args.issue_number, args.labels ?? args.name]);
@@ -17,8 +17,8 @@ async function run({ mergeable, labels = [], reviewDecision = null, reviews = []
   };
   const removeClient = { graphql: async () => ({ repository: { pullRequest: { id: 'PR', isInMergeQueue: false } } }), rest: { issues: { removeLabel: record('removeLabel') } } };
   const context = { repo: { owner: 'o', repo: 'r' }, ref: 'refs/heads/main', eventName, payload };
-  await labelConflicts({ github, removeClient, context, core: { warning() {} }, delay: async () => {} });
-  return changes;
+  await labelConflicts({ github, removeClient, context, core: { warning() {} }, syncStatus, delay: async () => {} });
+  return syncStatus === false ? statuses : changes;
 }
 
 const conflicts = [['createLabel', undefined, 'blocked:conflicts'], ['addLabels', 7, ['blocked:conflicts']]];
@@ -140,4 +140,8 @@ test('a closed PR loses every bot-managed state label it has', async () => {
   const context = { repo: { owner: 'o', repo: 'r' }, payload: { pull_request: { number: 7, labels: names.map((name) => ({ name })) } } };
   await clearStateLabels({ github, removeClient, context, core: { warning() {} } });
   assert.deepEqual(changes, names.slice(0, 6).map((name) => [7, name]));
+});
+
+test('labelConflicts leaves the unblocked status to the caller with syncStatus off', async () => {
+  assert.deepEqual(await run({ mergeable: 'MERGEABLE', labels: ['blocked'], actor: 'alex', syncStatus: false }), []);
 });
