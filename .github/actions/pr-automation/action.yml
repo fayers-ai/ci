@@ -181,7 +181,7 @@ runs:
           await labelBlocked({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
 
     - name: Label PRs with unresolved review threads
-      if: inputs.event-name == 'schedule'
+      if: inputs.event-name == 'schedule' || (inputs.event-name == 'repository_dispatch' && inputs.event-action == 'threads-recheck')
       continue-on-error: true
       uses: actions/github-script@v9
       env:
