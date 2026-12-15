@@ -245,6 +245,12 @@ test('the size comment caller and project automation start no run for a merge qu
   assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event\]\n {4}types: \[requested, completed\]\n {4}branches-ignore: \['gh-readonly-queue\/\*\*'\]\n/);
 });
 
+test('a threads-recheck repository dispatch repairs the threads label, since a resolved thread starts no run', () => {
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /types: \[rebase-queue, dependencies-recheck, threads-recheck\]/);
+  assert.match(read('.github', 'workflows', 'pr-automation.yml'), /github.event.action == 'threads-recheck'/);
+  assert.match(read('.github', 'actions', 'pr-automation', 'action.yml'), /event-action == 'threads-recheck'/);
+});
+
 test('ci.yml skips the test job for a tree the merge queue already tested, and does not run on push', () => {
   assert.doesNotMatch(ciWorkflow, /^ {2}push:/m);
   assert.match(ciWorkflow, /\n {2}tested-tree:\n {4}if: github\.event_name == 'merge_group'\n[\s\S]*uses: \.\/\.github\/actions\/tested-tree\n/);
