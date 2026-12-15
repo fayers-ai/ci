@@ -138,6 +138,7 @@ test('upgrade-smoke.yml points every other tool at its main head in a merge grou
   assert.ok(smoke.includes(`select(.id != $id)`));
   assert.ok(smoke.includes('sha="$(gh api "repos/$OWNER/$repo/commits/main" --jq .sha)"'));
   assert.ok(smoke.includes('done > "$RUNNER_TEMP/main-heads"'));
+  assert.ok(smoke.includes('if tool is None and package != os.environ["TOOL_PACKAGE"]:'));
   assert.ok(smoke.includes('pins += [tuple(line.split()) for line in heads.read_text(encoding="utf-8").splitlines()]'));
 });
 

@@ -203,6 +203,9 @@ jobs:
           doc = tomlkit.parse(path.read_text(encoding="utf-8"))
           for package, repo, ref in pins:
               tool = next((t for t in doc["tools"] if t["name"] == package), None)
+              if tool is None and package != os.environ["TOOL_PACKAGE"]:
+                  print(f"{package}: no [[tools]] entry, skipped")
+                  continue
               if tool is None:
                   raise SystemExit(f"No [[tools]] entry named {package} in {path}")
               tool["source"] = f"git+https://github.com/{os.environ['OWNER']}/{repo}.git"
