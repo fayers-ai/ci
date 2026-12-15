@@ -2,6 +2,7 @@ const { findPullRequest } = require('./sync-project-status.js');
 const { COPILOT_REVIEWER } = require('../../scripts/constants.js');
 const { ownerLogin, TIERS } = require('./tiers.js');
 const { ensureLabel, addLabels, removeLabel } = require('./label-pr.js');
+const { statusTier } = require('./tier/status.js');
 
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
 const AGENT_TIER_LABEL = 'review:agent';
@@ -60,7 +61,7 @@ async function contributorWait({ github, context, pr, reviews }) {
   const latest = reviews.filter(isCopilotReview).at(-1);
   if (latest?.commit_id === pr.head.sha) return approves(latest) ? null : FIX_WAIT;
   if (await copilotSilent(github, context, pr)) return null;
-  if (!hasAgentLabel(pr) && !(await copilotRequested(github, context, pr))) {
+  if (!(await agentTier(github, context, pr)) && !(await copilotRequested(github, context, pr))) {
     await github.request('POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review', { ...context.repo, pull_number: pr.number }).catch(() => {});
   }
   return REVIEW_WAIT;
@@ -70,7 +71,7 @@ async function copilotHold({ github, context, pr, delay = sleep, setPending }) {
   if (pr.draft) {
     return ['pending', 'Waiting for the PR to be ready'];
   }
-  if (hasAgentLabel(pr)) {
+  if (await agentTier(github, context, pr)) {
     return [];
   }
   const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
@@ -146,11 +147,11 @@ async function copilotWaitOver({ github, context, pr, status }) {
 const hasHumanTier = (pr) => pr.labels.some(({ name }) => TIERS[name]?.human);
 const movedToHumanTier = ({ action, label, pull_request: pr }) => !pr.draft && ((action === 'labeled' && TIERS[label?.name]?.human) || (action === 'unlabeled' && label?.name === AGENT_TIER_LABEL && hasHumanTier(pr)));
 
-/** Whether the PR event asks for a Copilot review: a PR marked ready, opened as ready, or moved to a human tier while ready, without the review:agent label. */
-function wantsReview(payload) {
+/** Whether the PR event asks for a Copilot review: a PR marked ready, opened as ready, or moved to a human tier while ready, when its tier is not review:agent. */
+function wantsReview(payload, agent = hasAgentLabel(payload.pull_request)) {
   const { action, pull_request: pr } = payload;
   const ready = action === 'ready_for_review' || (action === 'opened' && !pr.draft) || movedToHumanTier(payload);
-  return ready && !hasAgentLabel(pr);
+  return ready && !agent;
 }
 
 async function copilotSeen(github, context, pr) {
@@ -167,12 +168,12 @@ async function copilotOnHead(github, context, pr) {
 }
 
 async function requestReview({ github, context, core }) {
-  if (!wantsReview(context.payload)) {
+  if (!wantsReview(context.payload, false)) {
     return;
   }
   try {
     const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: context.payload.pull_request.number });
-    if (!wantsReview({ ...context.payload, pull_request: pr }) || (movedToHumanTier(context.payload) && (await copilotSeen(github, context, pr))) || (await copilotOnHead(github, context, pr))) {
+    if (!wantsReview({ ...context.payload, pull_request: pr }, await agentTier(github, context, pr)) || (movedToHumanTier(context.payload) && (await copilotSeen(github, context, pr))) || (await copilotOnHead(github, context, pr))) {
       return;
     }
     await github.request('POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review', { ...context.repo, pull_number: pr.number });
@@ -218,10 +219,10 @@ async function hasLocalReview(github, context, ref) {
   return statuses.some((status) => status.context === LOCAL_REVIEW_CONTEXT && status.state === 'success');
 }
 
-/** Whether the PR head, or with `kept` the latest of up to `LOCAL_REVIEW_LOOKBACK` distinct earlier heads whose diff every branch move since kept, has a `local-review` success status. */
-async function localReviewed({ github, context, pr, kept = false }) {
-  if (await hasLocalReview(github, context, pr.head.sha)) return true;
-  if (!kept) return false;
+/** The value `read` gives the PR head, or with `kept` the first value it gives the latest of up to `LOCAL_REVIEW_LOOKBACK` distinct earlier heads whose diff every branch move since kept, or undefined. */
+async function keptHeadValue({ github, context, pr }, read, kept = true) {
+  const value = await read(pr.head.sha);
+  if (value !== undefined || !kept) return value;
   const { headChain, diffKept } = require('./codeowner-review.js');
   const moves = (await headChain(github, pr))?.moves ?? [];
   const checked = new Set([pr.head.sha]);
@@ -229,9 +230,19 @@ async function localReviewed({ github, context, pr, kept = false }) {
     const { before, activity_type } = moves[index];
     if (activity_type === 'branch_creation' || checked.has(before)) continue;
     checked.add(before);
-    if (await hasLocalReview(github, context, before)) return diffKept(github, context, pr, moves.slice(index));
+    const found = await read(before);
+    if (found !== undefined) return (await diffKept(github, context, pr, moves.slice(index))) ? found : undefined;
   }
-  return false;
+  return undefined;
 }
 
-module.exports = { HOLD_MARKER, approves, isOwnerPr, copilotApprovedOwnerPr, demoteHumanTier, localReviewed, requestReview, copilotHold, holdAutoMerge, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };
+/** Whether the PR head, or with `kept` an earlier head as `keptHeadValue` allows, has a `local-review` success status. */
+const localReviewed = async ({ github, context, pr, kept = false }) => Boolean(await keptHeadValue({ github, context, pr }, async (ref) => (await hasLocalReview(github, context, ref)) || undefined, kept));
+
+/** The tier label name a trusted `review-tier` status sets on the PR head or a kept earlier head, or undefined. */
+const reviewTier = ({ github, context, pr }) => statusTier({ github, context, pr }, keptHeadValue);
+
+/** Whether the PR's tier is review:agent: its `review-tier` status tier, else its labels. */
+const agentTier = async (github, context, pr) => ((await reviewTier({ github, context, pr })) ?? (hasAgentLabel(pr) ? AGENT_TIER_LABEL : undefined)) === AGENT_TIER_LABEL;
+
+module.exports = { HOLD_MARKER, approves, isOwnerPr, copilotApprovedOwnerPr, demoteHumanTier, localReviewed, reviewTier, requestReview, copilotHold, holdAutoMerge, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver };

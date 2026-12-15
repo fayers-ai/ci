@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { holdAutoMerge, requestReview } = require('./copilot-review.js');
+const { ownerLogin } = require('./tiers.js');
 
 function holdFixture({ autoMerge = true, reviews = [], inline = [], issueComments = [], graphqlError } = {}) {
   const calls = [];
@@ -54,7 +55,7 @@ test('a failed disable only warns and posts no comment', async () => {
 
 const copilotOn = (commit_id) => ({ user: { login: 'copilot-pull-request-reviewer[bot]' }, commit_id });
 
-function requestFixture(action, { draft = false, labels = [], liveLabels = labels, error, label, events = [], reviews = [] } = {}) {
+function requestFixture(action, { draft = false, labels = [], liveLabels = labels, error, label, events = [], reviews = [], statuses = [] } = {}) {
   const calls = [];
   const warnings = [];
   const github = {
@@ -64,9 +65,10 @@ function requestFixture(action, { draft = false, labels = [], liveLabels = label
       }
       calls.push([route, params.pull_number]);
     },
-    paginate: async (method) => (method === 'reviews' ? reviews : events),
+    paginate: async (method) => ({ reviews, statuses })[method] ?? events,
     rest: {
       issues: { listEventsForTimeline: 'timeline' },
+      repos: { listCommitStatusesForRef: 'statuses' },
       pulls: { listReviews: 'reviews', get: async () => ({ data: { ...pull_request, labels: liveLabels.map((name) => ({ name })) } }) },
     },
   };
@@ -84,6 +86,7 @@ for (const [name, action, options, expected] of [
   ['skips a PR that opens as a draft', 'opened', { draft: true }, []],
   ['skips a ready PR with the review:agent label', 'ready_for_review', { labels: ['review:agent'] }, []],
   ['skips a PR labelled review:agent after the event', 'opened', { liveLabels: ['review:agent'] }, []],
+  ['skips a ready PR whose owner review-tier status is agent', 'ready_for_review', { statuses: [{ context: 'review-tier', state: 'success', description: 'agent', creator: { login: ownerLogin({ owner: 'owner' }) } }] }, []],
   ['skips other actions', 'synchronize', {}, []],
   ['requests a review when a ready PR moves to a human tier', 'labeled', { label: 'review:human', labels: ['review:human'] }, [REQUEST]],
   ['skips a draft PR that moves to a human tier', 'labeled', { label: 'review:human', draft: true }, []],
