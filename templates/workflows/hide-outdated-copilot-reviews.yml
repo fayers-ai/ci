@@ -4,15 +4,19 @@ on:
   workflow_run:
     workflows: [PR event, CI]
     types: [completed]
+    branches-ignore: ['gh-readonly-queue/**']
 
 permissions: {}
 
-concurrency:
-  group: hide-outdated-copilot-reviews-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
-
 jobs:
   hide:
+    if: >-
+      (github.event.workflow_run.head_branch != 'main' || github.event.workflow_run.head_repository.full_name != github.repository) &&
+      !startsWith(github.event.workflow_run.display_title, 'review-requested-') &&
+      !startsWith(github.event.workflow_run.display_title, 'dequeued-')
+    concurrency:
+      group: hide-outdated-copilot-reviews-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: true
     permissions:
       pull-requests: write
     uses: __CI__/.github/workflows/hide-outdated-copilot-reviews.yml@main

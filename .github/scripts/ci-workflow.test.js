@@ -240,7 +240,7 @@ test('hide-outdated-copilot-reviews uses the app token, skips review-requested a
       'group: hide-outdated-copilot-reviews-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}',
     ),
   );
-  assert.match(template, /^ {2}cancel-in-progress: true$/m);
+  assert.match(template, /^ {6}cancel-in-progress: true$/m);
 });
 
 test('hide-outdated-copilot-reviews.yml resolves outdated Copilot threads after each review or PR event', () => {
