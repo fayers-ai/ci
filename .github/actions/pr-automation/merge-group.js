@@ -16,24 +16,37 @@ function checkRunState({ status, conclusion }) {
   return ['success', 'neutral', 'skipped'].includes(conclusion) ? 'success' : 'failure';
 }
 
-async function prHeadState(github, repo, sha, context, retry) {
+async function prHeadStates(github, repo, sha, names, retry) {
   const statuses = await retry(() => github.paginate(github.rest.repos.listCommitStatusesForRef, { ...repo, ref: sha, per_page: 100 }));
-  const status = statuses.sort((a, b) => b.id - a.id).find((status) => status.context === context);
-  if (status) return status.state === 'error' ? 'failure' : status.state;
-  const runs = await retry(() => github.paginate(github.rest.checks.listForRef, { ...repo, ref: sha, check_name: context, per_page: 100 }));
-  const latest = runs.sort((a, b) => b.id - a.id)[0];
-  return latest ? checkRunState(latest) : 'failure';
+  statuses.sort((a, b) => b.id - a.id);
+  const states = new Map();
+  for (const name of names) {
+    const status = statuses.find((status) => status.context === name);
+    if (status) states.set(name, status.state === 'error' ? 'failure' : status.state);
+  }
+  if (states.size === names.length) return states;
+  const runs = await retry(() => github.paginate(github.rest.checks.listForRef, { ...repo, ref: sha, per_page: 100 }));
+  runs.sort((a, b) => b.id - a.id);
+  for (const name of names) {
+    if (states.has(name)) continue;
+    const latest = runs.find((run) => run.name === name);
+    states.set(name, latest ? checkRunState(latest) : 'failure');
+  }
+  return states;
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function settledHeadState(github, repo, sha, name, delay, retry) {
-  let state = await prHeadState(github, repo, sha, name, retry);
-  for (let attempt = 0; attempt < PENDING_READS && state === 'pending'; attempt++) {
-    await delay(PENDING_WAIT_MS);
-    state = await prHeadState(github, repo, sha, name, retry);
+async function settledHeadStates(github, repo, sha, names, delay, retry) {
+  const settled = new Map();
+  let open = names;
+  for (let attempt = 0; open.length; attempt++) {
+    for (const [name, state] of await prHeadStates(github, repo, sha, open, retry)) settled.set(name, state);
+    open = open.filter((name) => settled.get(name) === 'pending');
+    if (attempt === PENDING_READS) break;
+    if (open.length) await delay(PENDING_WAIT_MS);
   }
-  return state;
+  return names.map((name) => [name, settled.get(name)]);
 }
 
 const isRateLimited = (error) => error.status === 429 || (error.status === 403 && /rate limit/i.test(error.message));
@@ -74,7 +87,7 @@ async function passMergeGroup({ github, removeClient = github, context, core, de
   const rules = await retry(() => github.paginate(github.rest.repos.getBranchRules, { ...context.repo, branch: pr.base.ref, per_page: 100 }));
   const required = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
   const states = [];
-  for (const name of new Set(required.filter(isPrOnly))) states.push([name, await settledHeadState(github, context.repo, pr.head.sha, name, delay, retry)]);
+  states.push(...await settledHeadStates(github, context.repo, pr.head.sha, [...new Set(required.filter(isPrOnly))], delay, retry));
   if (required.includes(UP_TO_DATE_CONTEXT)) states.push([UP_TO_DATE_CONTEXT, 'success']);
   for (const [name, state] of states) {
     await github.rest.repos.createCommitStatus({ ...context.repo, sha, context: name, state, description: `Copied from PR #${number}` });
