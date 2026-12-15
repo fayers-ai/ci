@@ -184,20 +184,40 @@ test('the alert counts the retries already spent on the head', async () => {
   assert.match(calls[0][2], /after 2 retries\./);
 });
 
-test('a dequeued PR that is now merged, closed, blocked, draft, conflicting, not yet known to be mergeable or on a new head is left alone', async () => {
+test('a dequeued PR that is now merged, closed, blocked, draft, conflicting or on a new head is left alone', async () => {
   for (const live of [
     releasePr(['autorelease: pending'], { state: 'closed', merged: true }),
     releasePr(['autorelease: pending', 'blocked:checks']),
     releasePr(['area', 'blocked:changes-requested']),
     releasePr(['area'], { draft: true }),
     releasePr(['area'], { mergeable: false }),
-    releasePr(['area'], { mergeable: null }),
     releasePr(['area'], { head: { sha: 'new' } }),
   ]) {
     const { github, calls } = queued(live);
     await requeue({ github, context: dequeued(releasePr(['area'])), core });
     assert.deepEqual(calls, [], JSON.stringify(live));
   }
+});
+
+test('a dequeued PR whose mergeable state is unknown is read again up to 3 times 5 seconds apart, and skipped only when it is not mergeable', async () => {
+  const delays = [];
+  const delay = async (ms) => delays.push(ms);
+  const settles = queued(releasePr(['area']), { pulls: [releasePr(['area'], { mergeable: null }), releasePr(['area'], { mergeable: null }), releasePr(['area'])] });
+  await requeue({ github: settles.github, context: dequeued(releasePr(['area'])), core, delay });
+  assert.deepEqual(kinds(settles.calls), ['graphql', 'comment']);
+  assert.deepEqual(delays, [5000, 5000]);
+
+  delays.length = 0;
+  const conflicting = queued(releasePr(['area']), { pulls: [releasePr(['area'], { mergeable: null }), releasePr(['area'], { mergeable: false })] });
+  await requeue({ github: conflicting.github, context: dequeued(releasePr(['area'])), core, delay });
+  assert.deepEqual(conflicting.calls, []);
+  assert.deepEqual(delays, [5000]);
+
+  delays.length = 0;
+  const unknown = queued(releasePr(['area'], { mergeable: null }));
+  await requeue({ github: unknown.github, context: dequeued(releasePr(['area'])), core, delay });
+  assert.deepEqual(kinds(unknown.calls), ['graphql', 'comment']);
+  assert.deepEqual(delays, [5000, 5000, 5000]);
 });
 
 test('a retry turns auto-merge on only for the dequeued head, and raises no alert when the head moved meanwhile', async () => {
