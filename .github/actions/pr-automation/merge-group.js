@@ -1,8 +1,8 @@
 const { setUnblocked, isBlockedLabel, UNBLOCKED_CONTEXT } = require('../blocked/blocked.js');
 const { TIERS } = require('./tiers.js');
+const { rateLimitRetry } = require('../rate-limit/rate-limit.js');
 
 const PR_ONLY_CHECKS = ['pr-template-check', 'check-dependencies', 'codeowner-review'];
-const MAX_RATE_LIMIT_WAIT_MS = 1800000;
 const PENDING_READS = 12;
 const PENDING_WAIT_MS = 5000;
 const UP_TO_DATE_CONTEXT = 'up-to-date';
@@ -47,32 +47,6 @@ async function settledHeadStates(github, repo, sha, names, delay, retry) {
     if (open.length) await delay(PENDING_WAIT_MS);
   }
   return names.map((name) => [name, settled.get(name)]);
-}
-
-const isRateLimited = (error) => error.status === 429 || (error.status === 403 && /rate limit/i.test(error.message));
-
-function rateLimitWaitMs(error) {
-  const headers = error.response?.headers ?? {};
-  const after = Number(headers['retry-after']);
-  const reset = Number(headers['x-ratelimit-reset']) - Date.now() / 1000 + 1;
-  return (after > 0 ? after : reset > 0 ? reset : 60) * 1000;
-}
-
-/** Retries a read that hits a rate limit after the wait it names, and fails once the waits would pass the cap, which is under the merge queue's check timeout. */
-function rateLimitRetry(delay) {
-  let waited = 0;
-  return async (read) => {
-    for (;;) {
-      try {
-        return await read();
-      } catch (error) {
-        const ms = isRateLimited(error) ? rateLimitWaitMs(error) : Infinity;
-        if (waited + ms > MAX_RATE_LIMIT_WAIT_MS) throw error;
-        waited += ms;
-        await delay(ms);
-      }
-    }
-  };
 }
 
 async function passMergeGroup({ github, removeClient = github, context, core, delay = wait }) {

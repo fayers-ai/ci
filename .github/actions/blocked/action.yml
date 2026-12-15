@@ -9,5 +9,6 @@ runs:
       with:
         retries: 3
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           const { syncUnblocked } = require(`${process.env.ACTION_PATH}/blocked.js`)
           await syncUnblocked({ github, repo: context.repo, number: context.payload.pull_request.number })

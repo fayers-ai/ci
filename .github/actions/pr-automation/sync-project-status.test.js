@@ -120,7 +120,7 @@ test('an empty automation token skips only its steps, then fails the job', () =>
   assert.equal(tokenSteps.length, 13);
   assert.equal(fallbackSteps.length, 8);
   for (const step of tokenSteps) assert.ok(gated(step), step);
-  for (const step of fallbackSteps) assert.match(step, /(removeClient|teamClient): process.env.AUTOMATION_TOKEN \? getOctokit\(process.env.AUTOMATION_TOKEN\) : github|getOctokit, token: process.env.AUTOMATION_TOKEN \}/, step);
+  for (const step of fallbackSteps) assert.match(step, /(removeClient|teamClient): process.env.AUTOMATION_TOKEN \? retryRateLimits\(getOctokit\(process.env.AUTOMATION_TOKEN\)\) : github|getOctokit: \(token\) => retryRateLimits\(getOctokit\(token\)\), token: process.env.AUTOMATION_TOKEN \}/, step);
   assert.ok(steps.findIndex((step) => step.startsWith('Codeowner review gate')) < steps.length - 1);
   assert.match(steps.at(-1), /^Fail on an empty automation token\n      if: \$\{\{ !cancelled\(\) && inputs.automation-token == '' \}\}\n      shell: bash\n      run: \|\n        echo "::error::[^\n]*\n        exit 1\n$/);
 });
