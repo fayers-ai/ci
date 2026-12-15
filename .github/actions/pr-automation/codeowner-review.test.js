@@ -50,7 +50,7 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
       },
       issues: {
         createLabel: async ({ name }) => labelCalls.push(['createLabel', name]),
-        addLabels: async ({ labels }) => labelCalls.push(['addLabels', labels]),
+        addLabels: async ({ labels }) => { labelCalls.push(['addLabels', labels]); for (const name of labels) if (!live.labels.some((l) => l.name === name)) live.labels.push({ name }); },
         removeLabel: async ({ name }) => labelCalls.push(['removeLabel', name]),
         listEvents: { items: labelEvents.map(([name, login, created_at]) => ({ event: 'labeled', label: { name }, actor: { login }, created_at })) },
         addAssignees: async ({ issue_number, assignees }) => labelCalls.push(['addAssignees', issue_number, assignees]),
@@ -713,4 +713,71 @@ test('a PR that changes no file in an adr folder keeps review:agent', async () =
   const f = tiered({ author: OWNER, files: ['docs/adr-notes.md', 'src/adr/x.js'], labels: ['review:agent'], copilotApproved: true });
   await gate(f);
   assert.deepEqual(f.labelCalls.filter(([call, arg]) => (call === 'addLabels' || call === 'removeLabel') && String(arg).startsWith('review:')), []);
+});
+
+const approvedAgentCalls = (f) => f.labelCalls.filter((call) => [call[1]].flat().includes('approved:agent'));
+
+test('approved:agent is added once review:agent has a local-review success on the head', async () => {
+  const f = tiered({ labels: ['review:agent'] });
+  await gate(f);
+  assert.deepEqual(approvedAgentCalls(f), [['createLabel', 'approved:agent'], ['addLabels', ['approved:agent']]]);
+});
+
+test('approved:agent is added when Copilot approves an owner PR with a local-review success and review:agent is added', async () => {
+  const f = tiered({ author: OWNER, labels: ['bug'], reviews: [], copilotApproved: true });
+  await gate(f);
+  assert.deepEqual(approvedAgentCalls(f), [['createLabel', 'approved:agent'], ['addLabels', ['approved:agent']]]);
+});
+
+test('approved:agent is not added when adding the review:agent tier failed', async () => {
+  const f = tiered({ author: OWNER, labels: ['bug'], reviews: [], copilotApproved: true });
+  const add = f.github.rest.issues.addLabels;
+  f.github.rest.issues.addLabels = async (args) => (args.labels.includes('review:agent') ? undefined : add(args));
+  await gate(f);
+  assert.deepEqual(approvedAgentCalls(f), []);
+});
+
+test('approved:agent is not added without a local-review success, a review:agent tier or on a human tier', async () => {
+  for (const options of [{ labels: ['review:agent'], localReview: null }, { labels: ['review:human'] }, { labels: ['review:maintainers'] }]) {
+    const f = tiered(options);
+    await gate(f);
+    assert.deepEqual(approvedAgentCalls(f), [], JSON.stringify(options));
+  }
+});
+
+test('approved:agent is removed when automation added it and the local-review success is gone, and kept when a person added it with the tier', async () => {
+  const bot = tiered({ labels: ['review:agent', 'approved:agent'], localReview: null, labelEvents: [['review:agent', OWNER, '2020-01-01T00:00:00Z'], ['approved:agent', 'github-actions[bot]', '2020-01-01T00:00:00Z']] });
+  await gate(bot);
+  assert.deepEqual(approvedAgentCalls(bot), [['removeLabel', 'approved:agent']]);
+  const held = tiered({ labels: ['review:agent', 'approved:agent'] });
+  await gate(held);
+  assert.deepEqual(approvedAgentCalls(held), []);
+});
+
+test('approved:agent is removed when a person added it while no agent approval holds', async () => {
+  const f = tiered({ labels: ['review:human', 'approved:agent'], labelEvents: [['approved:agent', 'friend', '2020-01-01T00:00:00Z']] });
+  await gate(f);
+  assert.deepEqual(approvedAgentCalls(f), [['removeLabel', 'approved:agent']]);
+});
+
+test('approved:agent is not added when the head moved or review:agent was removed after the gate read the PR', async () => {
+  for (const change of [
+    (data) => {
+      data.head.sha = 'def';
+    },
+    (data) => {
+      data.labels = [];
+    },
+  ]) {
+    const f = tiered({ labels: ['review:agent'] });
+    const read = f.github.rest.pulls.get;
+    let n = 0;
+    f.github.rest.pulls.get = async (args) => {
+      const result = await read(args);
+      if (++n === 1) change(result.data);
+      return result;
+    };
+    await gate(f);
+    assert.deepEqual(approvedAgentCalls(f), []);
+  }
 });

@@ -1,6 +1,6 @@
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('./sync-project-status.js');
 const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver, isOwnerPr, copilotApprovedOwnerPr, localReviewed } = require('./copilot-review.js');
-const { adrTierLabels } = require('./adr/tier.js');
+const { adrTierLabels } = require('./adr/tier.js'), { withAgentApproved } = require('./agent/approved.js');
 const { syncLabel, labelledByBot, ensureLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { fetchHasUnresolvedThreads } = require('./threads/threads.js');
 const { APPROVAL_COMMENT, ownerLogin, TIERS, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
@@ -251,7 +251,7 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
   const allReviews = () => (loadedReviews ??= github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 }));
   const reviews = async () => (await allReviews()).filter((review) => !isCopilotReview(review));
   const ownerPr = isOwnerPr(context, pr);
-  const { state, description, tier } = await tierResult(await ownerTierLabels({ github, context, core, pr, reviews }), (needed) => approved({ github, teamClient, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed), ownerPr);
+  const { state, description, tier } = await tierResult(await withAgentApproved({ github, context, core, pr }, await ownerTierLabels({ github, context, core, pr, reviews })), (needed) => approved({ github, teamClient, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed), ownerPr);
   const selfApproves = Boolean(tier?.ownerSelf) && ownerPr;
   if (selfApproves) await (state === 'pending' ? assignOwner : unassignOwner)({ github, context, core, pr });
   const repoOwner = ownerLogin(context.repo);

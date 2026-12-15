@@ -109,6 +109,10 @@
         "color": "0e8a16",
         "description": "The next PR selected for merging on its base branch"
       },
+      "approved:agent": {
+        "color": "0e8a16",
+        "description": "An agent reviewed and approved this head"
+      },
       "autorelease: pending": {
         "color": "ededed",
         "description": ""
