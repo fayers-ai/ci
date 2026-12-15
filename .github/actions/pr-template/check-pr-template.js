@@ -3,6 +3,7 @@ const path = require('node:path');
 const { findStickyComment, upsertStickyComment } = require('../../scripts/sticky-comment.js');
 const { parseTemplateSections, findBodyIssues, countWords, isLockfile, findYappyTier, yappyTiers } = require('../../scripts/pr-body.js');
 const { renderFiles } = require('../../scripts/shared-files.js');
+const { listFiles } = require('../pr-automation/data/pr-data.js');
 const { keepWithInputs } = require('../../scripts/keep-with-inputs.js');
 
 const STATUS_CONTEXT = 'pr-template-check';
@@ -152,7 +153,7 @@ async function run({ github, context, core, status }) {
     return;
   }
   const body = (await github.rest.pulls.get({ ...context.repo, pull_number: pr.number })).data.body ?? '';
-  const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const files = await listFiles(github, context.repo, pr.number, pr.head?.sha);
   try {
     await checkYappy({ github, context, body, files });
   } catch (error) {

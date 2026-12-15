@@ -39,6 +39,9 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Share PR data between steps
+      shell: bash
+      run: echo "PR_DATA_CACHE=1" >> "$GITHUB_ENV"
     - name: Request a Copilot review
       if: inputs.automation-token != '' && inputs.event-name == 'pull_request' && contains(fromJSON('["opened", "ready_for_review", "labeled", "unlabeled", "reconcile"]'), inputs.event-action)
       uses: actions/github-script@v9

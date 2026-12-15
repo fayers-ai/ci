@@ -1,11 +1,12 @@
 const { syncLabel, removeLabel } = require('../label-pr.js');
 const { TIERS } = require('../tiers.js');
+const { listFiles } = require('../data/pr-data.js');
 
 const ADR_PATH = /(^|\/)docs\/(.*\/)?adr\//;
 
 /** Whether the PR changes a file in an adr folder under docs. */
 async function changesAdr({ github, context, pr }) {
-  const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const files = await listFiles(github, context.repo, pr.number, pr.head?.sha);
   return files.flatMap(({ filename, previous_filename }) => [filename, previous_filename]).some((path) => ADR_PATH.test(path ?? ''));
 }
 

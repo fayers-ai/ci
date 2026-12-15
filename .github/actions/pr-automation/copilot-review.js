@@ -2,6 +2,7 @@ const { findPullRequest } = require('./sync-project-status.js');
 const { COPILOT_REVIEWER } = require('../../scripts/constants.js');
 const { ownerLogin, TIERS } = require('./tiers.js');
 const { ensureLabel, addLabels, removeLabel } = require('./label-pr.js');
+const { listReviews } = require('./data/pr-data.js');
 const { statusTier } = require('./tier/status.js');
 
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
@@ -74,7 +75,7 @@ async function copilotHold({ github, context, pr, delay = sleep, setPending }) {
   if (await agentTier(github, context, pr)) {
     return [];
   }
-  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const reviews = await listReviews(github, context.repo, pr.number);
   if (reviews.some((review) => isCopilotReview(review) && review.commit_id === pr.head.sha)) {
     return [];
   }
@@ -102,7 +103,7 @@ async function holdAutoMerge({ github, context, core }) {
   if (!pr?.auto_merge) {
     return;
   }
-  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const reviews = await listReviews(github, context.repo, pr.number);
   const review = reviews.filter(isCopilotReview).at(-1);
   if (!review || review.commit_id !== pr.head.sha || review.state === 'DISMISSED' || approves(review)) {
     return;
@@ -140,7 +141,7 @@ async function copilotWaitOver({ github, context, pr, status }) {
   if (status.description !== WAITING[1]) {
     return false;
   }
-  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const reviews = await listReviews(github, context.repo, pr.number);
   return reviews.some(isCopilotReview) && !(await copilotRequested(github, context, pr));
 }
 
@@ -163,7 +164,7 @@ async function copilotOnHead(github, context, pr) {
   if (pr.requested_reviewers?.some(isCopilot)) {
     return true;
   }
-  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const reviews = await listReviews(github, context.repo, pr.number);
   return reviews.some((review) => isCopilotReview(review) && review.commit_id === pr.head.sha);
 }
 
@@ -187,7 +188,7 @@ const isOwnerPr = (context, pr) => pr.user.login.toLowerCase() === ownerLogin(co
 /** Copilot's latest review of the repo owner's own PR when it approves the head commit, which has a local-review success, else undefined. The owner may add review:agent to their own PR, so the approval stands in for that label. */
 async function copilotApprovedOwnerPr({ github, context, pr }) {
   if (!isOwnerPr(context, pr)) return undefined;
-  const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
+  const reviews = await listReviews(github, context.repo, pr.number);
   const latest = reviews.filter(isCopilotReview).at(-1);
   return latest?.commit_id === pr.head.sha && approves(latest) && (await localReviewed({ github, context, pr })) ? latest : undefined;
 }
