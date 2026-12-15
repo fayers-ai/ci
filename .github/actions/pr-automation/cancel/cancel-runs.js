@@ -1,28 +1,48 @@
 const QUEUE_PREFIX = 'gh-readonly-queue/';
 const RELAY_PATH = '.github/workflows/pr-event.yml';
 
+const GROUP_BRANCH = /^gh-readonly-queue\/(.+)\/pr-\d+-[0-9a-f]+$/;
+const AUTOMATION_PATH = '.github/workflows/project-automation.yml';
+
+async function requiredChecks({ github, context }, branch) {
+  const rules = await github.paginate(github.rest.repos.getBranchRules, { ...context.repo, branch, per_page: 100 });
+  return rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
+}
+
+async function findTarget({ github, context }, checkRun) {
+  const { repo } = context;
+  const number = checkRun.pull_requests[0]?.number;
+  if (number) {
+    const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+    if (pr.state !== 'open' || pr.head.sha !== checkRun.head_sha) {
+      return null;
+    }
+    const keep = ({ path, head_branch }) => !path.startsWith(RELAY_PATH) && !head_branch.startsWith(QUEUE_PREFIX);
+    return { base: pr.base.ref, event: 'pull_request', keep, label: `PR #${number}` };
+  }
+  const branch = checkRun.check_suite?.head_branch ?? '';
+  const base = GROUP_BRANCH.exec(branch)?.[1];
+  if (!base) {
+    return null;
+  }
+  const keep = ({ path }) => !path.startsWith(RELAY_PATH) && !path.startsWith(AUTOMATION_PATH);
+  return { base, event: 'merge_group', keep, label: `merge group ${branch}` };
+}
+
 async function cancelFailedRuns({ github, context, core }) {
   const { repo, payload } = context;
   const { check_run: checkRun } = payload;
-  const number = checkRun.pull_requests[0]?.number;
-  if (!number) {
+  const target = await findTarget({ github, context }, checkRun);
+  if (!target || !(await requiredChecks({ github, context }, target.base)).includes(checkRun.name)) {
     return;
   }
-  const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
-  if (pr.state !== 'open' || pr.head.sha !== checkRun.head_sha) {
-    return;
-  }
-  const rules = await github.paginate(github.rest.repos.getBranchRules, { ...repo, branch: pr.base.ref, per_page: 100 });
-  const required = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
-  if (!required.includes(checkRun.name)) {
-    return;
-  }
+  const { event, keep, label } = target;
   for (const status of ['in_progress', 'queued']) {
     const { data } = await github.rest.actions.listWorkflowRunsForRepo({ ...repo, head_sha: checkRun.head_sha, status, per_page: 100 });
-    for (const run of data.workflow_runs.filter(({ event, path, head_branch }) => event === 'pull_request' && !path.startsWith(RELAY_PATH) && !head_branch.startsWith(QUEUE_PREFIX))) {
+    for (const run of data.workflow_runs.filter((candidate) => candidate.event === event && keep(candidate))) {
       try {
         await github.rest.actions.cancelWorkflowRun({ ...repo, run_id: run.id });
-        core.info(`Cancelled run ${run.id} of PR #${number}, since required check ${checkRun.name} failed.`);
+        core.info(`Cancelled run ${run.id} of ${label}, since required check ${checkRun.name} failed.`);
       } catch (error) {
         if (error.status !== 409) {
           throw error;
