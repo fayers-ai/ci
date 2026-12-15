@@ -60,9 +60,9 @@ test("the synced names module gives each tool's repo, package and command, and t
 
   assert.deepStrictEqual(names, {
     PROMPTS: { repo: 'prompts-x', package: 'llm-prompts', command: 'llm-prompts' },
-    HOOKS: { repo: 'hooks-x', package: 'cline-hooks', command: 'cline-hook' },
+    HOOKS: { repo: 'hooks-x', package: 'cline-hooks', command: 'fai-hooks' },
     MEMORY: { repo: 'memory-x', package: 'mcp-memory', command: 'mcp-memory' },
-    OWN: { repo: 'hooks-x', package: 'cline-hooks', command: 'cline-hook' },
+    OWN: { repo: 'hooks-x', package: 'cline-hooks', command: 'fai-hooks' },
   });
 });
 
