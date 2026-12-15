@@ -116,6 +116,7 @@
         ".github/review.json",
         ".github/scripts/pr-body.js",
         ".github/scripts/upgrade-smoke-hooks.sh",
+        ".github/workflows/ci-requested.yml",
         ".github/workflows/copilot-setup-steps.yml",
         ".github/workflows/hide-outdated-copilot-reviews.yml",
         ".github/workflows/pr-event.yml",

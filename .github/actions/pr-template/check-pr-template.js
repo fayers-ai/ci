@@ -4,7 +4,7 @@ const { findStickyComment, upsertStickyComment } = require('../../scripts/sticky
 const { parseTemplateSections, findBodyIssues, countWords, isLockfile, findYappyTier, yappyTiers } = require('../../scripts/pr-body.js');
 const { renderFiles } = require('../../scripts/shared-files.js');
 const { listFiles } = require('../pr-automation/data/pr-data.js');
-const { keepWithInputs } = require('../../scripts/keep-with-inputs.js');
+const { keepInputsFrom, keepWithInputs } = require('../../scripts/keep-with-inputs.js');
 
 const STATUS_CONTEXT = 'pr-template-check';
 const MARKER = `<!-- ${STATUS_CONTEXT} -->`;
@@ -96,9 +96,9 @@ async function findSharedFileIssues(github, context, files) {
         if (error.status === 404) return null;
         throw error;
       });
-  const matches = (copy, { content, keepCallerInputs }) => {
+  const matches = (copy, { content, keepCallerInputs }, source) => {
     try {
-      return copy === (keepCallerInputs ? keepWithInputs(content, copy) : content);
+      return copy === (keepCallerInputs ? keepWithInputs(content, copy) : source ? keepInputsFrom(content, source) : content);
     } catch {
       return false;
     }
@@ -113,7 +113,7 @@ async function findSharedFileIssues(github, context, files) {
     }
     if (!changed.has(file.to)) continue;
     const copy = await read(file.to);
-    if (copy !== null && !matches(copy, file)) {
+    if (copy !== null && !matches(copy, file, file.inputsFrom && (await read(file.inputsFrom)))) {
       issues.push(`"${file.to}" does not match the ${sourceRepo} copy. ${hint}`);
     }
   }

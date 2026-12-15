@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { keepWithInputs } = require('./keep-with-inputs.js');
+const { keepInputsFrom, keepWithInputs } = require('./keep-with-inputs.js');
 const { copilotSetupSteps, ignoreDeps } = require('./copilot-setup-steps.js');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -16,21 +16,25 @@ function renderFiles(repo, sharedRoot = process.env.SHARED_ROOT ?? ROOT) {
   const fill = (text) => text.replace(/\{([\w-]+)\}/g, (_, key) => values[key]);
   return JSON.parse(readOwn('.github/shared-files.json'))
     .filter(({ to = '', replace = {}, 'to-ci': toCi = false }) => (repo !== ci || toCi) && [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
-    .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false, source = 'ci' }) => ({
+    .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false, 'inputs-from': inputsFrom, source = 'ci' }) => ({
       to: fill(to),
       from,
       source,
       content: Object.entries(replace).reduce((text, [old, value]) => text.replaceAll(old, fill(value)), readFrom(source === 'shared' ? sharedRoot : ROOT, from)),
       keepCallerInputs,
+      inputsFrom,
     }))
     .concat(repo === ci ? [] : [{ to: '.github/workflows/copilot-setup-steps.yml', content: copilotSetupSteps(readOwn('templates/copilot-setup-steps.yml'), registry, repo), keepCallerInputs: false, from: 'templates/copilot-setup-steps.yml', source: 'ci' }]);
 }
 
 function sync(target, repo) {
-  for (const { to, content, keepCallerInputs } of renderFiles(repo)) {
+  const readIfThere = (file) => (file && fs.existsSync(path.join(target, file)) ? fs.readFileSync(path.join(target, file), 'utf8') : null);
+  for (const { to, content, keepCallerInputs, inputsFrom } of renderFiles(repo)) {
     const file = path.join(target, to);
+    const own = keepCallerInputs && readIfThere(to);
+    const source = readIfThere(inputsFrom);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, keepCallerInputs && fs.existsSync(file) ? keepWithInputs(content, fs.readFileSync(file, 'utf8')) : content);
+    fs.writeFileSync(file, own ? keepWithInputs(content, own) : source !== null ? keepInputsFrom(content, source) : content);
   }
   if (repo === JSON.parse(readOwn('.github/repos.json')).ci) {
     return;
