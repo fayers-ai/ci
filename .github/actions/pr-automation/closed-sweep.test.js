@@ -52,6 +52,10 @@ test('finds recently closed PRs that kept a state label or are not done on the b
   assert.deepEqual(await find({ prs: prs.slice(1), boards: { 2: 'REVIEW', 3: 'DONE', 4: 'DONE' } }), { numbers: [2], recheck: 'false' });
 });
 
+test('finds a closed PR that kept only approved:agent, without rechecking dependents', async () => {
+  assert.deepEqual(await find({ prs: [closedPr(1, { labels: ['approved:agent'] })], project: false }), { numbers: [1], recheck: 'false' });
+});
+
 test('skips PRs closed before the sweep window and release PRs', async () => {
   const prs = [
     closedPr(1, { labels: ['blocked:checks'], updated: ago(SWEEP_WINDOW_MS + 1) }),

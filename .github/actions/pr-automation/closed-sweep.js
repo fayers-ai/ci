@@ -1,5 +1,5 @@
 const { RELEASE_BRANCH_PREFIX } = require('../../scripts/constants.js');
-const { STATE_LABELS, clearStateLabels } = require('./label-conflicts.js');
+const { STATE_LABELS, CLOSED_CLEARED_LABELS, clearStateLabels } = require('./label-conflicts.js');
 const { PROJECT_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, fetchPr, sync } = require('./sync-project-status.js');
 const { check: checkDependencies } = require('../check-dependencies/check-dependencies.js');
 const { deleteClosedBranch } = require('./delete-branch.js');
@@ -10,6 +10,7 @@ const CLOSED_GRACE_MS = 0;
 
 const notDone = (pr) => pr.projectItems.nodes.some(({ project, fieldValueByName }) => project.id === PROJECT_ID && fieldValueByName?.optionId !== STATUS_OPTION.DONE);
 const hasStateLabel = (pr) => pr.labels.some(({ name }) => STATE_LABELS.includes(name));
+const hasClearedLabel = (pr) => pr.labels.some(({ name }) => CLOSED_CLEARED_LABELS.includes(name));
 
 /**
  * Finds recently closed PRs whose closed event never ran: they kept a state label, or are not done on the board.
@@ -33,7 +34,7 @@ async function missedClosed({ github, context, project, now }) {
   const recent = data.filter(({ updated_at, closed_at, head }) => now - Date.parse(updated_at) < SWEEP_WINDOW_MS && now - Date.parse(closed_at) >= CLOSED_GRACE_MS && !head.ref.startsWith(RELEASE_BRANCH_PREFIX));
   const missed = [];
   for (const pr of recent) {
-    if (hasStateLabel(pr) || (project && notDone(await fetchPr(github, { ...context.repo, number: pr.number }, PROJECT_ITEM_FIELDS)))) missed.push(pr);
+    if (hasClearedLabel(pr) || (project && notDone(await fetchPr(github, { ...context.repo, number: pr.number }, PROJECT_ITEM_FIELDS)))) missed.push(pr);
   }
   return missed;
 }

@@ -24,13 +24,14 @@ Rules for agents that change this repo are in `AGENTS.md`.
   - `blocked:checks`: a required check failed.
   - `blocked:changes-requested`: a reviewer requested changes.
 - `pending:approval` marks a PR waiting for a required approval. It does not block CI.
+- `approved:agent` marks a PR whose `review:agent` tier is met: the head has a `local-review` success, or an earlier head has one and each push since kept the PR diff. Automation adds and removes it, and clears it when the PR closes.
 - Every PR needs one review label, or `codeowner-review` stays pending with "Needs a review:* label":
-  - `review:agent`: passes with no human approval and asks no one, when the PR head has a `local-review` success status, or an earlier head has one and each push since kept the PR diff. Without it, the PR needs what `review:human` needs.
+  - `review:agent`: an agent may approve. The tier passes with no human approval and asks no one, when the PR head has a `local-review` success status, or an earlier head has one and each push since kept the PR diff. Without it, the PR needs what `review:human` needs.
   - `review:human`: passes only once the repo owner approves. On their own PR, the owner comments `approved`, and automation assigns the owner once the PR is ready. On another author's PR, the owner approves by GitHub review. Approvals from other collaborators and from Copilot do not count. Automation asks the owner for a review. A push that changes the PR diff voids the approval. A rebase that keeps the diff, or only drops lines the base branch already changed, keeps it.
   - `review:maintainers`: needs an approval from a member of the `review-team` team (default `maintainers`) who is not the author, even on the owner's PR. With no team, any collaborator with write access except the author counts. Automation asks the team until someone other than the author reviews. With no team, it asks the review owners, and the owner on another author's PR.
   - `review:agent` counts as `review:maintainers` unless the repo owner added it last, and automation then adds `review:maintainers`. When Copilot's latest review approves the repo owner's own PR and its head has a `local-review` success, automation adds `review:agent` to it if it has no review label, and that label counts. A push that changes the PR diff voids another collaborator's approval.
   - Other required reviews still apply.
-- Automation removes a label a person added in two cases: state labels when a PR closes, and a label re-added while already present, because GitHub records no event for it.
+- Automation removes a label a person added in two cases: state labels (including `approved:agent`) when a PR closes, and a label re-added while already present, because GitHub records no event for it.
 - When a PR closes unmerged, automation deletes its head branch. It keeps a branch from a fork, the default branch, release branches, `python-coverage-comment-action-data`, `benchmark-badge`, `pr-assets/*`, `gh-readonly-queue/*`, and a branch another open PR uses as its base or head.
 
 ## Releases

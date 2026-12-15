@@ -8,6 +8,7 @@ const blockedLabel = (reason, description) => ({ name: `${REASON_PREFIX}${reason
 const CHANGES_REQUESTED_LABEL = blockedLabel('changes-requested', 'A reviewer requested changes');
 const THREADS_LABEL = blockedLabel('threads', 'A review thread is unresolved');
 const PENDING_APPROVAL_LABEL = { name: 'pending:approval', color: 'fbca04', description: 'Waiting for a required approval' };
+const AGENT_APPROVED_LABEL = { name: 'approved:agent', color: '0e8a16', description: 'An agent reviewed and approved this head' };
 
 const BOT_LOGIN = 'github-actions[bot]';
 
@@ -161,4 +162,4 @@ async function labelThreadsOpen({ github, removeClient = github, context, core }
   }
 }
 
-module.exports = { labelThreadsOpen, isRenovate, labelArea, matchesLabel, hasBreakingChange, label, labelBlocked, ensureLabel, addLabels, removeLabel, labelledByBot, blockedLabel, syncLabel, BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, THREADS_LABEL, PENDING_APPROVAL_LABEL };
+module.exports = { labelThreadsOpen, isRenovate, labelArea, matchesLabel, hasBreakingChange, label, labelBlocked, ensureLabel, addLabels, removeLabel, labelledByBot, blockedLabel, syncLabel, BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, THREADS_LABEL, PENDING_APPROVAL_LABEL, AGENT_APPROVED_LABEL };

@@ -11,7 +11,7 @@ const tierLabel = (suffix, description) => ({ name: `review:${suffix}`, color: '
 
 /** What each review tier needs, least strict first. `human` needs a human approval from a collaborator other than the author. `ownerSelf` also counts the repo owner's own approval on their own PR. `team` needs that approval from a REVIEW_TEAM member when the team is set. `ownerOnly` counts only the repo owner's approval, never Copilot's or another collaborator's. */
 const TIERS = {
-  'review:agent': { label: tierLabel('agent', 'Agent review only, no human approval'), human: false, ownerSelf: false, team: false, ownerOnly: false },
+  'review:agent': { label: tierLabel('agent', 'An agent may approve, no human approval'), human: false, ownerSelf: false, team: false, ownerOnly: false },
   'review:human': { label: tierLabel('human', 'Needs the owner approval'), human: true, ownerSelf: true, team: false, ownerOnly: true },
   'review:maintainers': { label: tierLabel('maintainers', 'Needs an approval from a maintainer other than the author'), human: true, ownerSelf: false, team: true, ownerOnly: false },
 };
