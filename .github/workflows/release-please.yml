@@ -52,7 +52,8 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: main
           path: .shared-automation
-      - uses: actions/github-script@v9
+      - if: steps.release-please.outputs.prs_created == 'true' || steps.release-please.outputs.release_created == 'true'
+        uses: actions/github-script@v9
         env:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ inputs.repo }}
