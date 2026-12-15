@@ -116,7 +116,7 @@ test('scheduled recovery labels an owner approval wait and asks the needed owner
   const f = scheduled({ author: 'stranger', files: [OWNED_FILE], labels: ['review:maintainers'], copilotComments: [{ id: 1 }] });
   await recover(f);
   assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending', 'Needs an approval from a collaborator other than the author']]);
-  assert.deepEqual(f.labelCalls, [['createLabel', 'review:agent'], ['createLabel', 'review:human'], ['createLabel', 'review:maintainers'], ['createLabel', 'pending:approval'], ['addLabels', ['pending:approval']]]);
+  assert.deepEqual(f.labelCalls, [['createLabel', 'pending:approval'], ['addLabels', ['pending:approval']]]);
   assert.deepEqual(f.requests, [[7, ['alice', 'bob', OWNER]]]);
 });
 
@@ -273,11 +273,11 @@ const outcome = async (options) => {
   return [f.calls.map(([, , state]) => state), f.requests];
 };
 
-test('a PR waiting for an approval gets the tier labels created', async () => {
+test('a PR waiting for an approval creates no tier labels', async () => {
   const f = tiered({ labels: ['review:human'] });
   await gate(f);
   assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending']]);
-  assert.deepEqual(f.labelCalls.slice(0, 3), [['createLabel', 'review:agent'], ['createLabel', 'review:human'], ['createLabel', 'review:maintainers']]);
+  assert.deepEqual(f.labelCalls.filter(([, name]) => String(name).startsWith('review:')), []);
 });
 
 test('review:human assigns the repo owner to their own PR once, and the other tiers assign no one', async () => {
@@ -758,11 +758,11 @@ test('a PR with an unresolved review thread does not wait on approval, and waits
   }
 });
 
-test('a PR with no review label gets the tier labels created and stays pending without the pending approval label', async () => {
+test('a PR with no review label creates no tier labels and stays pending without the pending approval label', async () => {
   const f = tiered({ labels: ['bug'] });
   await gate(f);
   assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending']]);
-  assert.deepEqual(f.labelCalls.slice(0, 3), [['createLabel', 'review:agent'], ['createLabel', 'review:human'], ['createLabel', 'review:maintainers']]);
+  assert.deepEqual(f.labelCalls.filter(([, name]) => String(name).startsWith('review:')), []);
   assert.deepEqual(f.labelCalls.filter(([, name]) => name === 'pending:approval' || (Array.isArray(name) && name.includes('pending:approval'))), []);
 });
 
