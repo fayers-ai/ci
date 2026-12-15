@@ -41,7 +41,7 @@ on:
 
 jobs:
   fork-pr:
-    if: github.event_name == 'workflow_run' && !github.event.workflow_run.pull_requests[0] && github.event.workflow_run.event != 'push'
+    if: github.event_name == 'workflow_run' && !github.event.workflow_run.pull_requests[0] && github.event.workflow_run.event != 'push' && !startsWith(github.event.workflow_run.head_branch, 'gh-readonly-queue/')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,3 +108,23 @@ jobs:
           event-action: ${{ steps.event.outputs.action }}
           pr-number: ${{ steps.event.outputs.number }}
           closed-prs: ${{ steps.missed.outputs.numbers }}
+
+  rerun-unstarted:
+    if: github.event_name == 'workflow_run' && github.event.action == 'completed' && github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - id: ci-bot
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+      - if: steps.ci-bot.outputs.token != ''
+        uses: fayers-ai/ci/.github/actions/rerun-unstarted@main
+        with:
+          automation-token: ${{ steps.ci-bot.outputs.token }}

@@ -10,7 +10,6 @@ on:
   workflow_run:
     workflows: [CI, PR event]
     types: [requested, completed]
-    branches-ignore: ['gh-readonly-queue/**']
   check_run:
     types: [completed]
   schedule:
@@ -26,7 +25,7 @@ concurrency:
 
 jobs:
   automate:
-    if: (github.event.action != 'requested' || github.event.workflow_run.name == 'CI') && (github.event_name != 'check_run' || contains(fromJSON('["failure", "timed_out", "cancelled"]'), github.event.check_run.conclusion)) && !(github.event.workflow_run.path == '.github/workflows/pr-event.yml' && github.event.workflow_run.head_repository.full_name == github.repository)
+    if: (github.event.action != 'requested' || github.event.workflow_run.name == 'CI') && (github.event_name != 'check_run' || contains(fromJSON('["failure", "timed_out"]'), github.event.check_run.conclusion)) && !(github.event.workflow_run.path == '.github/workflows/pr-event.yml' && github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       actions: read
       checks: read

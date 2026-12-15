@@ -333,19 +333,6 @@ runs:
           const { cancelFailedRuns } = require(`${process.env.ACTION_PATH}/cancel/cancel-runs.js`)
           await cancelFailedRuns({ github, context, core })
 
-    - name: Rerun a merge queue job that got no runner
-      if: inputs.automation-token != '' && inputs.event-name == 'check_run' && github.event.check_run.conclusion == 'cancelled'
-      uses: actions/github-script@v9
-      env:
-        ACTION_PATH: ${{ github.action_path }}
-      with:
-        retries: 3
-        github-token: ${{ inputs.automation-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
-          const { rerunUnstarted } = require(`${process.env.ACTION_PATH}/queue/rerun-unstarted.js`)
-          await rerunUnstarted({ github, context, core })
-
     - name: Clear state labels on a closed PR
       if: inputs.event-name == 'pull_request' && inputs.event-action == 'closed'
       uses: actions/github-script@v9

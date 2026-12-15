@@ -20,7 +20,7 @@ test('project-automation.yml runs on a failed check run, with its own group that
   const workflow = read('.github', 'workflows', 'project-automation.yml');
   assert.match(workflow, /\n {2}check_run:\n {4}types: \[completed\]\n/);
   assert.match(workflow, /github\.event_name == 'check_run' && format\('check-run-\{0\}', github\.event\.check_run\.id\)/);
-  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out", "cancelled"\]'\), github\.event\.check_run\.conclusion\)\) && !\(github\.event\.workflow_run\.path == '\.github\/workflows\/pr-event\.yml' && github\.event\.workflow_run\.head_repository\.full_name == github\.repository\)\n/);
+  assert.match(workflow, /\n {4}if: \(github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'\) && \(github\.event_name != 'check_run' \|\| contains\(fromJSON\('\["failure", "timed_out"\]'\), github\.event\.check_run\.conclusion\)\) && !\(github\.event\.workflow_run\.path == '\.github\/workflows\/pr-event\.yml' && github\.event\.workflow_run\.head_repository\.full_name == github\.repository\)\n/);
   assert.match(workflow, /\n {4}permissions:\n {6}actions: read\n/);
 });
 
@@ -251,9 +251,15 @@ test('hide-outdated-copilot-reviews.yml resolves outdated Copilot threads after 
   assert.match(read('templates', 'workflows', 'hide-outdated-copilot-reviews.yml'), /^ {4}workflows: \[PR event, CI\]$/m);
 });
 
-test('the size comment caller and project automation start no run for a merge queue or push-to-main CI completion', () => {
+test('the size comment caller starts no run for a merge queue or push-to-main CI completion', () => {
   assert.match(read('templates', 'workflows', 'size-comment.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI\]\n {4}types: \[completed\]\n {4}branches-ignore: \[main, 'gh-readonly-queue\/\*\*'\]\n/);
-  assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event\]\n {4}types: \[requested, completed\]\n {4}branches-ignore: \['gh-readonly-queue\/\*\*'\]\n/);
+});
+
+test('project automation runs for a merge queue CI run, and only the rerun job and no PR job act on it', () => {
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event\]\n {4}types: \[requested, completed\]\n {2}check_run:\n/);
+  const workflow = read('.github', 'workflows', 'pr-automation.yml');
+  assert.match(workflow, /\n {2}fork-pr:\n {4}if: [^\n]*&& !startsWith\(github\.event\.workflow_run\.head_branch, 'gh-readonly-queue\/'\)\n/);
+  assert.match(workflow, /\n {2}rerun-unstarted:\n {4}if: github\.event_name == 'workflow_run' && github\.event\.action == 'completed' && github\.event\.workflow_run\.name == 'CI' && github\.event\.workflow_run\.event == 'merge_group'\n/);
 });
 
 test('a threads-recheck repository dispatch repairs the threads label, since a resolved thread starts no run', () => {
