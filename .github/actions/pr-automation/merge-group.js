@@ -2,6 +2,7 @@ const { setUnblocked, isBlockedLabel, UNBLOCKED_CONTEXT } = require('../blocked/
 const { TIERS } = require('./tiers.js');
 
 const PR_ONLY_CHECKS = ['pr-template-check', 'check-dependencies', 'codeowner-review'];
+const MAX_RATE_LIMIT_WAIT_MS = 1800000;
 const PENDING_READS = 12;
 const PENDING_WAIT_MS = 5000;
 const UP_TO_DATE_CONTEXT = 'up-to-date';
@@ -15,38 +16,65 @@ function checkRunState({ status, conclusion }) {
   return ['success', 'neutral', 'skipped'].includes(conclusion) ? 'success' : 'failure';
 }
 
-async function prHeadState(github, repo, sha, context) {
-  const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { ...repo, ref: sha, per_page: 100 });
+async function prHeadState(github, repo, sha, context, retry) {
+  const statuses = await retry(() => github.paginate(github.rest.repos.listCommitStatusesForRef, { ...repo, ref: sha, per_page: 100 }));
   const status = statuses.sort((a, b) => b.id - a.id).find((status) => status.context === context);
   if (status) return status.state === 'error' ? 'failure' : status.state;
-  const runs = await github.paginate(github.rest.checks.listForRef, { ...repo, ref: sha, check_name: context, per_page: 100 });
+  const runs = await retry(() => github.paginate(github.rest.checks.listForRef, { ...repo, ref: sha, check_name: context, per_page: 100 }));
   const latest = runs.sort((a, b) => b.id - a.id)[0];
   return latest ? checkRunState(latest) : 'failure';
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function settledHeadState(github, repo, sha, name, delay) {
-  let state = await prHeadState(github, repo, sha, name);
+async function settledHeadState(github, repo, sha, name, delay, retry) {
+  let state = await prHeadState(github, repo, sha, name, retry);
   for (let attempt = 0; attempt < PENDING_READS && state === 'pending'; attempt++) {
     await delay(PENDING_WAIT_MS);
-    state = await prHeadState(github, repo, sha, name);
+    state = await prHeadState(github, repo, sha, name, retry);
   }
   return state;
 }
 
+const isRateLimited = (error) => error.status === 429 || (error.status === 403 && /rate limit/i.test(error.message));
+
+function rateLimitWaitMs(error) {
+  const headers = error.response?.headers ?? {};
+  const after = Number(headers['retry-after']);
+  const reset = Number(headers['x-ratelimit-reset']) - Date.now() / 1000 + 1;
+  return (after > 0 ? after : reset > 0 ? reset : 60) * 1000;
+}
+
+/** Retries a read that hits a rate limit after the wait it names, and fails once the waits would pass the cap, which is under the merge queue's check timeout. */
+function rateLimitRetry(delay) {
+  let waited = 0;
+  return async (read) => {
+    for (;;) {
+      try {
+        return await read();
+      } catch (error) {
+        const ms = isRateLimited(error) ? rateLimitWaitMs(error) : Infinity;
+        if (waited + ms > MAX_RATE_LIMIT_WAIT_MS) throw error;
+        waited += ms;
+        await delay(ms);
+      }
+    }
+  };
+}
+
 async function passMergeGroup({ github, removeClient = github, context, core, delay = wait }) {
+  const retry = rateLimitRetry(delay);
   const { head_ref: headRef, head_sha: sha } = context.payload.merge_group;
   const number = Number(QUEUE_REF.exec(headRef)?.[1]);
   if (!number) {
     await github.rest.repos.createCommitStatus({ ...context.repo, sha, context: UNBLOCKED_CONTEXT, state: 'failure', description: `No PR number in ${headRef}` });
     return;
   }
-  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
-  const rules = await github.paginate(github.rest.repos.getBranchRules, { ...context.repo, branch: pr.base.ref, per_page: 100 });
+  const { data: pr } = await retry(() => github.rest.pulls.get({ ...context.repo, pull_number: number }));
+  const rules = await retry(() => github.paginate(github.rest.repos.getBranchRules, { ...context.repo, branch: pr.base.ref, per_page: 100 }));
   const required = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
   const states = [];
-  for (const name of new Set(required.filter(isPrOnly))) states.push([name, await settledHeadState(github, context.repo, pr.head.sha, name, delay)]);
+  for (const name of new Set(required.filter(isPrOnly))) states.push([name, await settledHeadState(github, context.repo, pr.head.sha, name, delay, retry)]);
   if (required.includes(UP_TO_DATE_CONTEXT)) states.push([UP_TO_DATE_CONTEXT, 'success']);
   for (const [name, state] of states) {
     await github.rest.repos.createCommitStatus({ ...context.repo, sha, context: name, state, description: `Copied from PR #${number}` });
