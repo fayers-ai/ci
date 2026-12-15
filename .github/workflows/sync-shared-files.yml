@@ -13,6 +13,7 @@ on:
       - templates/workflows/hide-outdated-copilot-reviews.yml
       - templates/workflows/size-comment.yml
       - .github/workflows/project-automation.yml
+      - .github/workflows/ci-requested.yml
       - templates/copilot-setup-steps.yml
       - .github/scripts/copilot-setup-steps.js
       - .github/shared-files.json

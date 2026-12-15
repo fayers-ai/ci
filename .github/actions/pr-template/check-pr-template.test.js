@@ -365,18 +365,20 @@ test('check rejects when reading the PR copy fails for a reason other than a mis
 
 test('check fails a PR whose copy differs from the shared file rendered for its repo', async () => {
   const failures = [];
-  const automation = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'project-automation.yml'), 'utf8');
+  const callerCopy = (file) =>
+    fs.readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8').replace('uses: ./', `uses: ${OWNER}/${CI}/`).replace('pr-automation.yml\n', 'pr-automation.yml@main\n    with:\n      own-input: kept\n');
   await runCheck({
-    files: [{ filename: 'release-please-config.json' }, { filename: '.github/workflows/project-automation.yml' }],
+    files: ['release-please-config.json', '.github/workflows/project-automation.yml', '.github/workflows/ci-requested.yml'].map((filename) => ({ filename })),
     repo: REPOS.find(({ package: pkg }) => pkg === 'cline-hooks').repo,
     copies: {
       'release-please-config.json': fs.readFileSync(path.join(process.env.SHARED_ROOT, 'templates', 'release-please-config.json'), 'utf8'),
-      '.github/workflows/project-automation.yml': automation.replace('uses: ./', `uses: ${OWNER}/${CI}/`).replace('pr-automation.yml\n', 'pr-automation.yml@main\n    with:\n      own-input: kept\n'),
+      '.github/workflows/project-automation.yml': callerCopy('project-automation.yml'),
+      '.github/workflows/ci-requested.yml': callerCopy('ci-requested.yml'),
     },
     core: { setFailed: (message) => failures.push(message) },
   });
 
   assert.equal(failures.length, 1);
   assert.match(failures[0], new RegExp(`"release-please-config\\.json" does not match the ${SHARED} copy`));
-  assert.doesNotMatch(failures[0], /project-automation/);
+  assert.doesNotMatch(failures[0], /project-automation|ci-requested/);
 });

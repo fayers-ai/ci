@@ -328,11 +328,11 @@ test('a run for an older head than the PR is skipped and records nothing', async
   assert.equal(s.written.length, 0);
 });
 
-test('project automation runs on a requested CI run only, and keeps requested runs out of every group', () => {
-  const workflow = read('.github', 'workflows', 'project-automation.yml');
-  assert.match(workflow, /types: \[requested, completed\]/);
-  assert.match(workflow, /github\.event\.action != 'requested' \|\| github\.event\.workflow_run\.name == 'CI'/);
-  assert.match(workflow, /group: project-automation-\$\{\{ github\.event\.action == 'requested' && format\('requested-\{0\}', github\.run_id\) \|\|/);
+test('a requested CI run starts only the CI requested workflow, which no other run cancels', () => {
+  assert.match(read('.github', 'workflows', 'project-automation.yml'), /workflows: \[CI, PR event\]\n {4}types: \[completed\]\n/);
+  const requested = read('.github', 'workflows', 'ci-requested.yml');
+  assert.match(requested, /workflows: \[CI\]\n {4}types: \[requested\]\n/);
+  assert.doesNotMatch(requested, /concurrency:/);
 });
 
 test('pr-automation runs its PR steps on a reconcile event and reads CI results only when CI completed', () => {

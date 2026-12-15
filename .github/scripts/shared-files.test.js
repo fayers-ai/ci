@@ -27,6 +27,7 @@ test('sync writes every shared file to its place in the caller repo', () => {
   assert.match(read('release-please-config.json'), /'cline-hooks'/);
   assert.ok(read('.github/workflows/project-automation.yml').includes(`uses: ${owner}/${ci}/.github/workflows/pr-automation.yml@main`));
   assert.match(read('.github/workflows/project-automation.yml'), /own-input: kept/);
+  assert.ok(read('.github/workflows/ci-requested.yml').includes(`uses: ${owner}/${ci}/.github/workflows/pr-automation.yml@main\n    with:\n      own-input: kept\n`));
   assert.strictEqual(read('src/cline_hooks/state/repos.json'), fs.readFileSync(path.join(ROOT, '.github', 'repos.json'), 'utf8'));
 });
 

@@ -25,5 +25,11 @@
     "source": "ci",
     "replace": { "uses: ./.github/workflows/pr-automation.yml": "uses: {owner}/{ci}/.github/workflows/pr-automation.yml@main" },
     "keep-caller-inputs": true
+  },
+  {
+    "from": ".github/workflows/ci-requested.yml",
+    "source": "ci",
+    "replace": { "uses: ./.github/workflows/pr-automation.yml": "uses: {owner}/{ci}/.github/workflows/pr-automation.yml@main" },
+    "inputs-from": ".github/workflows/project-automation.yml"
   }
 ]

@@ -132,4 +132,12 @@ function keepWithInputs(template, target) {
   return out.join('\n');
 }
 
-module.exports = { keepWithInputs };
+function keepInputsFrom(template, source) {
+  const out = template.split(/\r?\n/);
+  for (const block of carriedBlocks(source.split(/\r?\n/)).filter(({ job }) => job)) {
+    keepJobInputs(out, block);
+  }
+  return out.join('\n');
+}
+
+module.exports = { keepInputsFrom, keepWithInputs };
