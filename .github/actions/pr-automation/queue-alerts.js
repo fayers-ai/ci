@@ -9,6 +9,8 @@ const MISSING_ALERT = 'Auto-merge PR is missing a required status';
 const MISSING_AFTER_MS = 60 * 60 * 1000;
 const RETRY_REASONS = new Set(['failed_checks', 'checks_timed_out']);
 const MANUAL_REASON = 'manual';
+const MERGEABLE_READS = 3;
+const MERGEABLE_DELAY_MS = 5000;
 const FAILED_RETRIES = 1;
 const CANCELLED_RETRIES = 3;
 const RUNS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -62,15 +64,24 @@ async function retry({ github, context, core, pr, issue, mark, note }) {
   return null;
 }
 
+/** Reads the PR live, again up to MERGEABLE_READS times while GitHub has not worked out its mergeable state. */
+async function readPr({ github, context, number, delay }) {
+  for (let read = 0; ; read++) {
+    const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+    if (pr.mergeable !== null || read === MERGEABLE_READS) return pr;
+    await delay(MERGEABLE_DELAY_MS);
+  }
+}
+
 /** Turns auto-merge back on for a PR that left the merge queue on failed checks, once per head after a failed run or up to CANCELLED_RETRIES times after a cancelled or timed out one, and raises an alert after that. A manual removal goes to `requeueAfterBotRemoval`. Runs for one PR are serialized, so the retry comment needs no lock. */
-async function requeue({ github, context, core }) {
+async function requeue({ github, context, core, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const dequeueReason = String(context.payload.reason).toLowerCase();
   if (dequeueReason === MANUAL_REASON) return requeueAfterBotRemoval({ github, context, core });
   if (!RETRY_REASONS.has(dequeueReason)) return;
   const { run_id: runId = context.runId, pull_request: { number, head } } = context.payload;
   const issue = { ...context.repo, issue_number: number };
-  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
-  if (pr.state !== 'open' || pr.draft || !pr.mergeable || pr.head.sha !== head.sha || pr.labels.some(({ name }) => isBlockedLabel(name))) return;
+  const pr = await readPr({ github, context, number, delay });
+  if (pr.state !== 'open' || pr.draft || pr.mergeable === false || pr.head.sha !== head.sha || pr.labels.some(({ name }) => isBlockedLabel(name))) return;
   const release = pr.labels.some(({ name }) => name === RELEASE_LABEL);
   const prefix = `<!-- queue-requeue ${head.sha}`;
   const mark = `${prefix} ${runId} -->`;

@@ -178,7 +178,7 @@ test('apply swaps in the saved event and leaves the context alone without one', 
 test('the PR event workflow records a fork run with no secrets and runs a same-repo run inline', () => {
   const workflow = read('.github', 'workflows', 'pr-event.yml');
   assert.ok(workflow.startsWith(`name: ${PR_EVENT_WORKFLOW}\n`));
-  assert.ok(workflow.includes('    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, dequeued]\n'));
+  assert.ok(workflow.includes('    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued]\n'));
   assert.ok(workflow.includes('\n  pull_request_review:\n    types: [submitted, dismissed]\n'));
   assert.match(workflow, /\npermissions: \{\}\n/);
   assert.doesNotMatch(workflow, /pull_request_target|checkout/);

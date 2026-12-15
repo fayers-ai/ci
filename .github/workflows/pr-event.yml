@@ -3,7 +3,7 @@ run-name: ${{ github.event.action == 'review_requested' && format('review-reques
 
 on:
   pull_request:
-    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, dequeued]
+    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued]
   pull_request_review:
     types: [submitted, dismissed]
 

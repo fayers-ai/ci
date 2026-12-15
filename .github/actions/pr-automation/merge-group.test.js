@@ -5,7 +5,7 @@ const { syncLabel, CHANGES_REQUESTED_LABEL } = require('./label-pr.js');
 
 const REQUIRED = ['test', 'ci / pr-template-check', 'check-dependencies / check-dependencies', 'codeowner-review', 'up-to-date', 'unblocked'];
 
-async function run(headRef, { labels = [], headStatuses = [], headRuns = [], getPr, removeClient } = {}) {
+async function run(headRef, { labels = [], headStatuses = [], headRuns = [], getPr, removeClient, delay = async () => {} } = {}) {
   const statuses = [];
   const github = {
     paginate: async (endpoint, options) => endpoint === 'statuses' ? (options.ref === 'head' ? headStatuses : []) : endpoint === 'rules'
@@ -22,7 +22,7 @@ async function run(headRef, { labels = [], headStatuses = [], headRuns = [], get
     },
   };
   const context = { repo: { owner: 'o', repo: 'r' }, payload: { merge_group: { head_ref: headRef, head_sha: 'group' } } };
-  await passMergeGroup({ github, removeClient: removeClient ?? queueClient(false, [], { labels }), context, core: { info: () => {} } });
+  await passMergeGroup({ github, removeClient: removeClient ?? queueClient(false, [], { labels }), context, core: { info: () => {} }, delay });
   return Object.fromEntries(statuses.map(([sha, name, state]) => [`${sha} ${name}`, state]));
 }
 
@@ -129,4 +129,23 @@ test('a blocked label that automation adds removes the queued PR with the automa
   const github = { rest: { issues: { createLabel: async () => {}, addLabels: async () => calls.push(['label']) } } };
   await syncLabel({ github, removeClient: queueClient(true, calls), core: { info: () => {}, warning: () => {} }, target: { owner: 'o', repo: 'r', issue_number: 1 }, names: [], label: CHANGES_REQUESTED_LABEL, active: true });
   assert.deepEqual(calls, [['label'], ['read', 1], ['dequeuePullRequest', 'PR_1']]);
+});
+
+test('a merge group re-reads a pending PR head state until it settles', async () => {
+  const waits = [];
+  const headStatuses = [{ id: 1, context: 'codeowner-review', state: 'pending' }];
+  const delay = async (ms) => {
+    waits.push(ms);
+    if (waits.length === 2) headStatuses.push({ id: 2, context: 'codeowner-review', state: 'success' });
+  };
+  const states = await run(QUEUE_REF, { headStatuses, delay });
+  assert.equal(states['group codeowner-review'], 'success');
+  assert.equal(waits.length, 2);
+});
+
+test('a merge group copies a PR head state that stays pending after the re-reads', async () => {
+  const waits = [];
+  const states = await run(QUEUE_REF, { headStatuses: [{ id: 1, context: 'codeowner-review', state: 'pending' }], delay: async (ms) => waits.push(ms) });
+  assert.equal(states['group codeowner-review'], 'pending');
+  assert.equal(waits.length, 12);
 });

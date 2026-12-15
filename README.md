@@ -25,6 +25,7 @@ Rules for agents that change this repo are in `AGENTS.md`.
   - `blocked:changes-requested`: a reviewer requested changes.
 - `pending:approval` marks a PR waiting for a required approval. It does not block CI.
 - `approved:agent` marks a PR whose `review:agent` tier is met: the head has a `local-review` success, or an earlier head has one and each push since kept the PR diff. Automation adds and removes it, and clears it when the PR closes.
+- `pending:merge-queue` marks a PR the merge queue removed. It goes when the PR enters the queue again, merges or closes. It does not block.
 - Every PR needs one review label, or `codeowner-review` stays pending with "Needs a review:* label":
   - `review:agent`: an agent may approve. The tier passes with no human approval and asks no one, when the PR head has a `local-review` success status, or an earlier head has one and each push since kept the PR diff. Without it, the PR needs what `review:human` needs.
   - `review:human`: passes only once the repo owner approves. On their own PR, the owner comments `approved`, and automation assigns the owner once the PR is ready. On another author's PR, the owner approves by GitHub review. Approvals from other collaborators and from Copilot do not count. Automation asks the owner for a review. A push that changes the PR diff voids the approval. A rebase that keeps the diff, or only drops lines the base branch already changed, keeps it.

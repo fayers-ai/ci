@@ -171,6 +171,13 @@ test('an API error sets the error status and still fails', async () => {
   assert.deepEqual(calls, [['abc', 'codeowner-review', 'error']]);
 });
 
+test('the gate reads the PR live, not the draft flag of a stale event payload', async () => {
+  const { github, context, calls } = fixture({ author: OWNER, files: ['src/llm_prompts/cli.py'] });
+  context.payload.pull_request.draft = true;
+  await gate({ github, context });
+  assert.deepEqual(calls, [['abc', 'codeowner-review', 'success']]);
+});
+
 test('a workflow run finds its PR by head sha', async () => {
   const { github, context, calls } = fixture({ author: OWNER, files: ['src/llm_prompts/cli.py'] });
   const pr = { ...context.payload.pull_request, head: { sha: 'abc', ref: 'fix', repo: { full_name: 'fork/r' } } };
@@ -267,7 +274,7 @@ test('a PR waiting for an approval gets the tier labels created', async () => {
 test('review:human assigns the repo owner to their own PR once, and the other tiers assign no one', async () => {
   for (const [author, assignees, expected, labels = ['review:human']] of [[OWNER, [], [['addAssignees', 7, [OWNER]]]], [OWNER, [OWNER.toUpperCase()], []], ['stranger', [], []], [OWNER, [], [], ['review:agent']], [OWNER, [], [], ['review:maintainers']]]) {
     const f = tiered({ author, labels, ...COPILOT_CHANGES });
-    f.context.payload.pull_request.assignees = assignees.map((login) => ({ login }));
+    f.live.assignees = f.context.payload.pull_request.assignees = assignees.map((login) => ({ login }));
     await gate(f);
     assert.deepEqual(f.labelCalls.filter(([call]) => call === 'addAssignees'), expected, `${author} ${assignees} ${labels}`);
   }
@@ -534,6 +541,7 @@ test('with a review team, an owner PR moved to review:human drops the team reque
     await gate({ ...f, teamClient: { rest: { pulls: { removeRequestedReviewers: removeUsers } } } });
     assert.deepEqual(f.removals, [[7, [], ['maintainers']], [7, ['alice']]]);
     assert.equal(f.calls.at(-1)[2], 'success');
+    f.live.requested_teams = [];
     f.github.rest.pulls.removeRequestedReviewers = async () => { throw new Error('gone'); };
     await gate({ ...f, teamClient: f.github });
     assert.equal(f.calls.at(-1)[2], 'success');

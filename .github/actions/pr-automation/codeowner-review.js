@@ -358,10 +358,9 @@ async function unrequestOwners({ github, context, core, pr, keep }) {
 }
 
 async function gate({ github, context, core, delay, teamClient = github }) {
-  const pr = await findPullRequest(github, context);
-  if (!pr) {
-    return;
-  }
+  const found = await findPullRequest(github, context);
+  if (!found) return;
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: found.number });
   let result;
   try {
     const hold = isSafeBotPr(pr) ? [] : await copilotHold({ github, context, pr, delay, setPending: (description) => setStatus(github, context, pr, 'pending', description) });

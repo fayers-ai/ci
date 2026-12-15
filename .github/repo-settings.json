@@ -213,6 +213,10 @@
         "color": "fbca04",
         "description": "Waiting for a required approval"
       },
+      "pending:merge-queue": {
+        "color": "fbca04",
+        "description": "Removed from the merge queue and waiting to enter it again"
+      },
       "question": {
         "color": "d876e3",
         "description": "Further information is requested"
