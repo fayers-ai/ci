@@ -64,7 +64,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 - `setup` installs uv, just and Node, then pnpm and the pnpm packages when `pnpm-lock.yaml` exists, then runs `uv sync --locked` when `uv.lock` exists.
   - It saves the uv and pnpm store caches only on main. Other refs restore them and save nothing.
-- `tested-tree` outputs `same=true` when CI already tested the tree: for a merge group whose tree matches its PR head, and for a push whose commit passed the calling workflow in a merge group run. This repo's `ci.yml` skips its `test` job then. It also outputs `tree`, the tree sha of the commit the run tests. It retries a read that hits a rate limit or a 429 response after the `retry-after` or `x-ratelimit-reset` header wait, else after 10, 30 and 60 seconds, each wait at most 120 seconds.
+- `tested-tree` outputs `same=true` when CI already tested the tree: for a merge group whose tree matches its PR head, and for a push whose commit passed the calling workflow in a merge group run. This repo's `ci.yml` skips its `test` job for a merge group then, and does not run on a push to main. It also outputs `tree`, the tree sha of the commit the run tests. It retries a read that hits a rate limit or a 429 response after the `retry-after` or `x-ratelimit-reset` header wait, else after 10, 30 and 60 seconds, each wait at most 120 seconds.
 - `prompt-check` checks the prompts and saves the size report on a pull request. It reads `repos.json` from its own commit. `prompt-checks.yml` runs it at its own workflow commit.
 
 ## Blocked PRs

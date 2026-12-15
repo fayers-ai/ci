@@ -245,8 +245,9 @@ test('the size comment caller and project automation start no run for a merge qu
   assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event\]\n {4}types: \[requested, completed\]\n {4}branches-ignore: \['gh-readonly-queue\/\*\*'\]\n/);
 });
 
-test('ci.yml skips the test job for a tree the merge queue already tested', () => {
-  assert.match(ciWorkflow, /\n {2}tested-tree:\n {4}if: github\.event_name == 'merge_group' \|\| github\.event_name == 'push'\n[\s\S]*uses: \.\/\.github\/actions\/tested-tree\n/);
+test('ci.yml skips the test job for a tree the merge queue already tested, and does not run on push', () => {
+  assert.doesNotMatch(ciWorkflow, /^ {2}push:/m);
+  assert.match(ciWorkflow, /\n {2}tested-tree:\n {4}if: github\.event_name == 'merge_group'\n[\s\S]*uses: \.\/\.github\/actions\/tested-tree\n/);
   assert.match(ciWorkflow, /\n {2}test:\n {4}needs: tested-tree\n {4}if: always\(\) && needs\.tested-tree\.outputs\.same != 'true'\n/);
 });
 
