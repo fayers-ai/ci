@@ -11,6 +11,10 @@ on:
         description: Just recipes to run on macOS before the smoke steps, such as `test test-ts`.
         default: ''
         type: string
+      macos-shards:
+        description: Number of parallel macOS jobs that split the `macos-test` recipes, each run with TEST_SHARD=k/n. With 1, TEST_SHARD stays unset.
+        default: 1
+        type: number
 
 permissions: {}
 
@@ -59,7 +63,12 @@ jobs:
         if: runner.os == 'macOS' && inputs.macos-test != ''
         env:
           RECIPES: ${{ inputs.macos-test }}
+          SHARD: 1
+          SHARDS: ${{ inputs.macos-shards }}
         run: |
+          if [ "$SHARDS" -gt 1 ]; then
+            export TEST_SHARD="$SHARD/$SHARDS"
+          fi
           read -ra recipes <<< "$RECIPES"
           for recipe in "${recipes[@]}"; do
             just "$recipe"
@@ -231,6 +240,7 @@ jobs:
     outputs:
       ubuntu: ${{ steps.plan.outputs.ubuntu }}
       macos: ${{ steps.plan.outputs.macos }}
+      shards: ${{ steps.shards.outputs.shards }}
     steps:
       - id: plan
         name: Pick the jobs to run
@@ -247,9 +257,16 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/$WORKFLOW_REPO/$WORKFLOW_SHA/.github/scripts/upgrade-smoke/plan.sh" -o "$RUNNER_TEMP/upgrade-smoke-plan.sh"
           sh "$RUNNER_TEMP/upgrade-smoke-plan.sh" > "$RUNNER_TEMP/plan"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan"
+      - id: shards
+        name: List the extra macOS shards
+        env:
+          SHARDS: ${{ inputs.macos-shards }}
+        run: |
+          list="$(seq 2 "$SHARDS" | jq -sc . 2>/dev/null || echo '[]')"
+          echo "shards=$list" >> "$GITHUB_OUTPUT"
 
   upgrade-smoke-macos:
-    name: upgrade-smoke (macos-latest)
+    name: upgrade-smoke (macos-latest shard 1)
     needs: plan
     if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' }}
     runs-on: macos-latest
@@ -257,3 +274,48 @@ jobs:
     permissions: *permissions
     env: *env
     steps: *steps
+
+  upgrade-smoke-macos-shards:
+    name: upgrade-smoke (macos-latest shard ${{ matrix.shard }})
+    needs: plan
+    if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' && inputs.macos-test != '' && inputs.macos-shards > 1 }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions: *permissions
+    env: *env
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.HEAD_SHA }}
+      - uses: fayers-ai/ci/.github/actions/setup@main
+      - name: Run the macOS tests
+        env:
+          RECIPES: ${{ inputs.macos-test }}
+          TEST_SHARD: ${{ matrix.shard }}/${{ inputs.macos-shards }}
+        run: |
+          read -ra recipes <<< "$RECIPES"
+          for recipe in "${recipes[@]}"; do
+            just "$recipe"
+          done
+
+  upgrade-smoke-macos-result:
+    name: upgrade-smoke (macos-latest)
+    needs: [plan, upgrade-smoke-macos, upgrade-smoke-macos-shards]
+    if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the macOS jobs passed
+        env:
+          RESULTS: ${{ needs.upgrade-smoke-macos.result }} ${{ needs.upgrade-smoke-macos-shards.result }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ] && [ "$result" != skipped ]; then
+              echo "::error::A macOS job ended as $result"
+              exit 1
+            fi
+          done

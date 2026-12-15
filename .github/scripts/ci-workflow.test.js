@@ -102,7 +102,16 @@ test('upgrade-smoke.yml runs the Ubuntu steps on macOS when the plan job picks t
   assert.match(smoke, /^ {2}upgrade-smoke:\n {4}name: upgrade-smoke \(ubuntu-latest\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.ubuntu != 'false' \}\}\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 30\n {4}permissions: &permissions\n[\s\S]*\n {4}env: &env\n[\s\S]*\n {4}steps: &steps\n/m);
   assert.match(smoke, /^ {2}plan:\n {4}if: github\.head_ref != 'release-please--branches--main'\n/m);
   assert.ok(smoke.includes('sh "$RUNNER_TEMP/upgrade-smoke-plan.sh" > "$RUNNER_TEMP/plan"\n'));
-  assert.match(smoke, /^ {2}upgrade-smoke-macos:\n {4}name: upgrade-smoke \(macos-latest\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.macos != 'false' \}\}\n {4}runs-on: macos-latest\n {4}timeout-minutes: 30\n {4}permissions: \*permissions\n {4}env: \*env\n {4}steps: \*steps\n$/m);
+  assert.match(smoke, /^ {2}upgrade-smoke-macos:\n {4}name: upgrade-smoke \(macos-latest shard 1\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.macos != 'false' \}\}\n {4}runs-on: macos-latest\n {4}timeout-minutes: 30\n {4}permissions: \*permissions\n {4}env: \*env\n {4}steps: \*steps\n$/m);
+});
+
+test('upgrade-smoke.yml splits the macOS tests over macos-shards jobs and keeps the macOS check name on a job that needs them all', () => {
+  const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
+  assert.match(smoke, /^ {6}macos-shards:\n[\s\S]*?default: 1\n {8}type: number\n/m);
+  assert.ok(smoke.includes('          if [ "$SHARDS" -gt 1 ]; then\n            export TEST_SHARD="$SHARD/$SHARDS"\n          fi\n'));
+  assert.ok(smoke.includes('TEST_SHARD: ${{ matrix.shard }}/${{ inputs.macos-shards }}'));
+  assert.ok(smoke.includes('shard: ${{ fromJSON(needs.plan.outputs.shards) }}'));
+  assert.match(smoke, /^ {2}upgrade-smoke-macos-result:\n {4}name: upgrade-smoke \(macos-latest\)\n {4}needs: \[plan, upgrade-smoke-macos, upgrade-smoke-macos-shards\]\n/m);
 });
 
 test('upgrade-smoke.yml jobs ask for no permission beyond the contents: read its callers grant', () => {
