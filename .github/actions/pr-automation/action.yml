@@ -479,6 +479,19 @@ runs:
           const { deleteClosedBranch } = require(`${process.env.ACTION_PATH}/delete-branch.js`)
           await deleteClosedBranch({ client: github, context, core })
 
+    - name: Cancel the other runs of a merge group whose required check failed
+      if: inputs.automation-token != '' && inputs.event-name == 'merge_group'
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
+          const { failFastMergeGroup } = require(`${process.env.ACTION_PATH}/cancel/cancel-runs.js`)
+          await failFastMergeGroup({ github, context, core })
+
     - name: Fail on an empty automation token
       if: ${{ !cancelled() && inputs.automation-token == '' }}
       shell: bash
