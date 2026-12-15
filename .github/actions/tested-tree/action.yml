@@ -18,6 +18,7 @@ runs:
         retries: 3
         result-encoding: string
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github, { maxWaitMs: 1200000 })
           const { testedTree } = require(`${process.env.ACTION_PATH}/tested-tree.js`)
           return String(await testedTree({ github, repo: context.repo, eventName: context.eventName, payload: context.payload, workflowRef: process.env.GITHUB_WORKFLOW_REF }))
     - id: tree
@@ -28,5 +29,6 @@ runs:
         retries: 3
         result-encoding: string
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github, { maxWaitMs: 1200000 })
           const { treeOf } = require(`${process.env.ACTION_PATH}/tested-tree.js`)
           return treeOf(github, context.repo, context.sha)

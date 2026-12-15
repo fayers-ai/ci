@@ -2,13 +2,15 @@
 # With --find, prints "<package>=<tag>" for the latest release of each tool in the registry $2.
 # Otherwise, checks that each tool in the registry $1 is installed in the Python $2 at its latest release:
 # the tag in $LATEST from before the install, or the latest tag of $OWNER/<repo> now.
-# A release read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
+# A release read that hits a rate limit or a 429 response waits until the spent core rate limit resets, else 60 seconds,
+# and fails once the waits of the run would pass $RATE_LIMIT_MAX_WAIT seconds.
 # A tool the installed release does not have is skipped with a notice.
 # A repo with no release yet ("release not found") is skipped with a notice. Any other read error fails.
 set -eu
 fail() { printf '%s%s\n' "${GITHUB_ACTIONS:+::error::}" "upgrade-smoke: $*" >&2; exit 1; }
+waited=0
 latest() {
-    for delay in ${RETRY_DELAYS-10 30 60} ''; do
+    while :; do
         if tag="$(gh release view -R "$OWNER/$1" --json tagName -q .tagName 2>"$errors")" && [ -n "$tag" ]; then
             echo "$tag"
             return
@@ -16,7 +18,12 @@ latest() {
         if grep -qi 'release not found' "$errors"; then
             return 2
         fi
-        grep -qiE 'rate limit|HTTP 429' "$errors" && [ -n "$delay" ] || break
+        grep -qiE 'rate limit|HTTP 429' "$errors" || break
+        reset="$(gh api rate_limit --jq '.resources.core | select(.remaining == 0) | .reset' 2>/dev/null)" || reset=''
+        delay=$(( ${reset:-0} - $(date +%s) + 1 ))
+        [ "$delay" -gt 0 ] || delay=60
+        [ $((waited + delay)) -le "${RATE_LIMIT_MAX_WAIT-600}" ] || break
+        waited=$((waited + delay))
         sleep "$delay"
     done
     cat "$errors" >&2

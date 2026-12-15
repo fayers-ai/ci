@@ -14,5 +14,7 @@ runs:
       with:
         retries: 3
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           const { check } = require(`${process.env.ACTION_PATH}/check-dependencies.js`)
-          await check({ github, context, core, getOctokit, token: process.env.AUTOMATION_TOKEN })
+          await check({ github, context, core, getOctokit: (token) => retryRateLimits(getOctokit(token)), token: process.env.AUTOMATION_TOKEN })

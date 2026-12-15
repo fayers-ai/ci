@@ -52,6 +52,7 @@ runs:
         retry-exempt-status-codes: 400,401,403,404,409,422
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { requestReview } = require(`${process.env.ACTION_PATH}/copilot-review.js`)
           await requestReview({ github, context, core })
@@ -73,9 +74,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { gate } = require(`${process.env.ACTION_PATH}/codeowner-review.js`)
-          await gate({ github, context, core, teamClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github })
+          await gate({ github, context, core, teamClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github })
 
     - name: Refresh answered Copilot review waits
       if: inputs.event-name == 'schedule'
@@ -90,9 +93,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { recover } = require(`${process.env.ACTION_PATH}/codeowner-review.js`)
-          await recover({ github, context, core, teamClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github })
+          await recover({ github, context, core, teamClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github })
 
     - name: Enable squash auto-merge
       if: |
@@ -106,6 +111,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { enable } = require(`${process.env.ACTION_PATH}/auto-merge.js`)
           await enable({ github, context, core })
@@ -122,6 +128,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { resumeAutoMerge } = require(`${process.env.ACTION_PATH}/auto-merge.js`)
           await resumeAutoMerge({ github, context, core })
@@ -137,6 +144,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { label } = require(`${process.env.ACTION_PATH}/label-pr.js`)
           await label({ github, context, core })
@@ -161,6 +169,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { check } = require(`${process.env.ACTION_PATH}/../pr-template/check-pr-template.js`)
           await check({ github, context, core, status: true })
@@ -179,9 +188,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { labelBlocked } = require(`${process.env.ACTION_PATH}/label-pr.js`)
-          await labelBlocked({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
+          await labelBlocked({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
 
     - name: Label PRs with unresolved review threads
       if: inputs.event-name == 'schedule' || (inputs.event-name == 'repository_dispatch' && inputs.event-action == 'threads-recheck')
@@ -194,8 +205,10 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           const { labelThreadsOpen } = require(`${process.env.ACTION_PATH}/label-pr.js`)
-          await labelThreadsOpen({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
+          await labelThreadsOpen({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
 
     - name: Copy the PR-only checks to the merge group
       if: inputs.event-name == 'merge_group'
@@ -207,9 +220,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { passMergeGroup } = require(`${process.env.ACTION_PATH}/merge-group.js`)
-          await passMergeGroup({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
+          await passMergeGroup({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
 
     - name: Remove a blocked PR from the merge queue
       if: inputs.automation-token != '' && inputs.pr-number != '' && inputs.event-action != 'closed'
@@ -220,6 +235,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { dequeueBlocked } = require(`${process.env.ACTION_PATH}/merge-group.js`)
           await dequeueBlocked({ github, context, core })
@@ -234,6 +250,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { syncQueueLabel } = require(`${process.env.ACTION_PATH}/queue/queue-label.js`)
           await syncQueueLabel({ github, context, core })
@@ -248,6 +265,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { requeue } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
           await requeue({ github, context, core })
@@ -262,6 +280,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { requeueAfterConflict } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
           await requeueAfterConflict({ github, context, core })
@@ -276,6 +295,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           const { alertMissingStatuses } = require(`${process.env.ACTION_PATH}/queue-alerts.js`)
           await alertMissingStatuses({ github, context, core })
 
@@ -294,9 +314,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { labelConflicts } = require(`${process.env.ACTION_PATH}/label-conflicts.js`)
-          await labelConflicts({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
+          await labelConflicts({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
 
     - name: Cancel the other runs of a PR whose required check failed
       if: inputs.automation-token != '' && inputs.event-name == 'check_run' && github.event.check_run.conclusion != 'cancelled'
@@ -307,6 +329,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           const { cancelFailedRuns } = require(`${process.env.ACTION_PATH}/cancel/cancel-runs.js`)
           await cancelFailedRuns({ github, context, core })
 
@@ -319,6 +342,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           const { rerunUnstarted } = require(`${process.env.ACTION_PATH}/queue/rerun-unstarted.js`)
           await rerunUnstarted({ github, context, core })
 
@@ -332,9 +356,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { clearStateLabels } = require(`${process.env.ACTION_PATH}/label-conflicts.js`)
-          await clearStateLabels({ github, removeClient: process.env.AUTOMATION_TOKEN ? getOctokit(process.env.AUTOMATION_TOKEN) : github, context, core })
+          await clearStateLabels({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
 
     - name: Replay missed closed events
       if: inputs.automation-token != '' && !contains(fromJSON('["", "[]"]'), inputs.closed-prs)
@@ -350,8 +376,10 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           const { replayClosed } = require(`${process.env.ACTION_PATH}/closed-sweep.js`)
-          await replayClosed({ github, context, core, getOctokit, automationToken: process.env.AUTOMATION_TOKEN, dependenciesToken: process.env.DEPENDENCIES_TOKEN, numbers: process.env.CLOSED_PRS, project: process.env.PROJECT === 'true' })
+          await replayClosed({ github, context, core, getOctokit: (token) => retryRateLimits(getOctokit(token)), automationToken: process.env.AUTOMATION_TOKEN, dependenciesToken: process.env.DEPENDENCIES_TOKEN, numbers: process.env.CLOSED_PRS, project: process.env.PROJECT === 'true' })
 
     - name: Check dependencies
       if: |
@@ -370,9 +398,11 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          const { retryRateLimits } = require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`)
+          retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { check } = require(`${process.env.ACTION_PATH}/../check-dependencies/check-dependencies.js`)
-          await check({ github, context, core, getOctokit, token: process.env.AUTOMATION_TOKEN })
+          await check({ github, context, core, getOctokit: (token) => retryRateLimits(getOctokit(token)), token: process.env.AUTOMATION_TOKEN })
 
     - name: Hold auto-merge on a Copilot review without approval
       if: inputs.automation-token != '' && (inputs.event-name == 'pull_request_review' || (contains(fromJSON('["workflow_run", "pull_request"]'), inputs.event-name) && github.event_name == 'workflow_run' && contains(fromJSON('["Running Copilot Code Review"]'), github.event.workflow_run.name)))
@@ -383,6 +413,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { holdAutoMerge } = require(`${process.env.ACTION_PATH}/copilot-review.js`)
           await holdAutoMerge({ github, context, core })
@@ -405,6 +436,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { sync } = require(`${process.env.ACTION_PATH}/sync-project-status.js`)
           await sync({ github, context, core })
@@ -419,6 +451,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           const { labelArea } = require(`${process.env.ACTION_PATH}/label-pr.js`)
           const target = { ...context.repo, issue_number: Number(process.env.PR_NUMBER) }
           let yaml
@@ -441,6 +474,7 @@ runs:
         retries: 3
         github-token: ${{ inputs.automation-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { deleteClosedBranch } = require(`${process.env.ACTION_PATH}/delete-branch.js`)
           await deleteClosedBranch({ client: github, context, core })

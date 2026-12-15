@@ -29,5 +29,6 @@ runs:
         retries: 3
         github-token: ${{ inputs.github-token }}
         script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
           const { findMissedClosed } = require(`${process.env.ACTION_PATH}/../pr-automation/closed-sweep.js`)
           await findMissedClosed({ github, context, core, project: process.env.PROJECT === 'true' })

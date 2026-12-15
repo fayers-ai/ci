@@ -21,7 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: .github/actions/tested-tree
+          sparse-checkout: |
+            .github/actions/tested-tree
+            .github/actions/rate-limit
           persist-credentials: false
       - id: compare
         uses: ./.github/actions/tested-tree
