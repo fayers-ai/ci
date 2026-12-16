@@ -46,9 +46,9 @@ async function addDependenciesLabel({ github, removeClient, context, core }, tar
   }
 }
 
-async function evaluate({ github, removeClient, context, core, delay }, listed) {
+async function evaluate({ github, removeClient, context, core, delay, fromList }, listed) {
   const { owner, repo } = context.repo;
-  const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: listed.number });
+  const pr = fromList.has(listed) ? listed : (await github.rest.pulls.get({ owner, repo, pull_number: listed.number })).data;
   const open = await openDependencies(github, context.repo, pr.body);
   const target = { owner, repo, issue_number: pr.number };
   const names = pr.labels.map(({ name }) => name);
@@ -72,7 +72,7 @@ function dependsOn(pr, { owner, repo }, target) {
   return [...(pr.body || '').matchAll(DEPENDENCY)].some(([, slug, number]) => `${slug || `${owner}/${repo}`}#${number}` === target);
 }
 
-async function pullsToCheck({ github, context }) {
+async function pullsToCheck({ github, context, fromList }) {
   const { pull_request: event, issue, action, workflow_run: run } = context.payload;
   if (run) {
     return [await findPullRequest(github, context)].filter(Boolean);
@@ -81,6 +81,7 @@ async function pullsToCheck({ github, context }) {
     return [event];
   }
   const pulls = await github.paginate(github.rest.pulls.list, { ...context.repo, state: 'open' });
+  for (const pr of pulls) fromList.add(pr);
   const changed = event ?? issue;
   if (changed) {
     const target = `${context.repo.owner}/${context.repo.repo}#${changed.number}`;
@@ -129,9 +130,10 @@ async function check({ github, context, core, getOctokit, token, delay = (ms) =>
   }
   let failure;
   const removeClient = token ? getOctokit(token) : github;
-  for (const pr of await pullsToCheck({ github, context })) {
+  const fromList = new Set();
+  for (const pr of await pullsToCheck({ github, context, fromList })) {
     try {
-      await evaluate({ github, removeClient, context, core, delay }, pr);
+      await evaluate({ github, removeClient, context, core, delay, fromList }, pr);
     } catch (error) {
       failure ??= error;
       await github.rest.repos.createCommitStatus({ ...context.repo, sha: pr.head.sha, context: UNBLOCKED_CONTEXT, state: 'failure', description: 'Could not check the dependencies' })
