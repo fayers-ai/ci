@@ -195,7 +195,7 @@ async function demoteHumanTier({ github, context, core, pr, names, target }) {
   if (!review) return undefined;
   const marker = `<!-- copilot-tier-verdict:${review.id} -->`;
   if ((await github.paginate(github.rest.issues.listComments, { ...target, per_page: 100 })).some((comment) => comment.body?.includes(marker))) return undefined;
-  await ensureLabel(github, core, target, agent);
+  if (!names.includes(agent.name)) await ensureLabel(github, core, target, agent);
   if (!(await addLabels(github, core, target, [agent.name])) || !(await removeLabel(github, core, target, human.name))) return undefined;
   const verdict = review.body?.match(/^### .*$/m)?.[0] ?? `Copilot review state ${review.state}`;
   await github.rest.issues.createComment({ ...target, body: `${marker}\nCopilot approved the head of this review:human PR, so automation moved it to review:agent. Put review:human back if it still needs a human.\n\n${verdict}` });
