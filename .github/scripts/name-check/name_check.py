@@ -14,6 +14,7 @@ enum lacks or an enum name that is close to a known one.
 The allowlist maps a file to its allowed count. A higher count fails.
 A lower count fails until the allowlist is lowered (--update does it).
 --base-allowlist fails when the allowlist raises a count above the base's.
+--base-ref makes a file that git detects as moved since that ref use its old path's base count.
 """
 
 import argparse
@@ -181,11 +182,34 @@ def compare(counts, allowed):
     return problems
 
 
-def raised(allowed, base):
+def renames(root, base_ref):
+    """Map each path renamed since base_ref to its old path, by git rename detection."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "diff", "--name-status", "-z", "-M", f"{base_ref}...HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return {}
+    parts = result.stdout.split("\0")
+    moved = {}
+    i = 0
+    while i < len(parts) and parts[i]:
+        if parts[i].startswith("R") and i + 2 < len(parts):
+            moved[parts[i + 2]] = parts[i + 1]
+            i += 3
+        else:
+            i += 2
+    return moved
+
+
+def raised(allowed, base, moved=None):
+    moved = moved or {}
     return [
-        f"{rel}: allowlist raises the count to {want}, above the base {base.get(rel, 0)}."
+        f"{rel}: allowlist raises the count to {want}, above the base {base.get(moved.get(rel, rel), 0)}."
         for rel, want in sorted(allowed.items())
-        if want > base.get(rel, 0)
+        if want > base.get(moved.get(rel, rel), 0)
     ]
 
 
@@ -203,6 +227,7 @@ def main(argv=None):
         "--suffixes", default=",".join(TEMPLATE_SUFFIXES), help="Comma-separated template file suffixes."
     )
     parser.add_argument("--base-allowlist", help="Allowlist of the base branch. Fail when a count is higher here.")
+    parser.add_argument("--base-ref", help="Base git ref. A file moved since it keeps its base allowlist count.")
     parser.add_argument("--update", action="store_true", help="Lower the allowlist to the current counts.")
     parser.add_argument(
         "--force-raise", action="store_true", help="Let --update raise counts, for the first allowlist."
@@ -248,7 +273,7 @@ def main(argv=None):
         problems += compare(counts, allowed)
     if args.base_allowlist and Path(args.base_allowlist).exists():
         base = json.loads(Path(args.base_allowlist).read_text(encoding="utf-8"))
-        problems += raised(allowed, base)
+        problems += raised(allowed, base, renames(root, args.base_ref) if args.base_ref else None)
 
     for problem in problems:
         print(f"name-check: {problem}")

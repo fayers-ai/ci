@@ -47,7 +47,7 @@ jobs:
         working-directory: caller
         run: |
           base="${BASE_REF#refs/heads/}"
-          git fetch --no-tags --depth=1 origin "$base"
+          git fetch --no-tags origin "$base"
           if git cat-file -e "origin/$base:$ALLOWLIST" 2>/dev/null; then
             git show "origin/$base:$ALLOWLIST" > "$RUNNER_TEMP/base-allowlist.json"
           fi
@@ -59,7 +59,7 @@ jobs:
         run: |
           args=()
           if [ -f "$RUNNER_TEMP/base-allowlist.json" ]; then
-            args+=(--base-allowlist "$RUNNER_TEMP/base-allowlist.json")
+            args+=(--base-allowlist "$RUNNER_TEMP/base-allowlist.json" --base-ref "origin/${BASE_REF#refs/heads/}")
           fi
           if [ -n "$NAMES" ]; then
             printf '%s' "$NAMES" > "$RUNNER_TEMP/names.json"
@@ -68,6 +68,7 @@ jobs:
           uv run python "$GITHUB_WORKSPACE/workflow/.github/scripts/name-check/name_check.py" \
             --group "$GROUP" --enum-module "$ENUM_MODULE" --suffixes "$SUFFIXES" --allowlist "$ALLOWLIST" "${args[@]}"
         env:
+          BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
           GROUP: ${{ inputs.group }}
           NAMES: ${{ inputs.names }}
           ENUM_MODULE: ${{ inputs.enum-module }}
