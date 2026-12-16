@@ -143,3 +143,17 @@ test('ci gets only the entries marked to-ci, and no copilot setup steps', () => 
   assert.ok(expected.length > 0);
   assert.deepStrictEqual(renderFiles(ci).map(({ to }) => to), expected);
 });
+
+test('sync deletes the files listed in removed-files.json', () => {
+  const target = tempDir('shared-files-');
+  const removed = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'removed-files.json'), 'utf8'));
+  assert.ok(removed.includes('.github/workflows/pr-review.yml'));
+  for (const file of removed) {
+    fs.mkdirSync(path.dirname(path.join(target, file)), { recursive: true });
+    fs.writeFileSync(path.join(target, file), 'old');
+  }
+  sync(target, 'memory');
+  for (const file of removed) {
+    assert.ok(!fs.existsSync(path.join(target, file)), file);
+  }
+});

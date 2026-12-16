@@ -39,6 +39,9 @@ function sync(target, repo) {
   if (repo === JSON.parse(readOwn('.github/repos.json')).ci) {
     return;
   }
+  for (const file of JSON.parse(readOwn('.github/removed-files.json'))) {
+    fs.rmSync(path.join(target, file), { force: true });
+  }
   const gitignore = path.join(target, '.gitignore');
   fs.writeFileSync(gitignore, ignoreDeps(fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8') : ''));
 }

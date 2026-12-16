@@ -17,6 +17,7 @@ on:
       - templates/copilot-setup-steps.yml
       - .github/scripts/copilot-setup-steps.js
       - .github/shared-files.json
+      - .github/removed-files.json
       - .github/scripts/shared-files.js
       - .github/scripts/keep-with-inputs.js
       - .github/scripts/repo-refs.js
