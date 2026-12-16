@@ -468,7 +468,7 @@ runs:
           const { deleteClosedBranch } = require(`${process.env.ACTION_PATH}/delete-branch.js`)
           await deleteClosedBranch({ client: github, context, core })
 
-    - name: Close the parent of a closed issue when all its sub-issues are closed
+    - name: Ask for a check of a parent when all its sub-issues are closed
       if: ${{ !cancelled() && inputs.automation-token != '' && inputs.event-name == 'issues' && inputs.event-action == 'closed' }}
       continue-on-error: true
       uses: actions/github-script@v9

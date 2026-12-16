@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { closeCompletedParent, reopenParent, reopenParentsWithOpenSubIssues, CLOSE_COMMENT, CHECK_COMMENT, REOPEN_COMMENT } = require('./close-parent.js');
+const { closeCompletedParent, reopenParent, reopenParentsWithOpenSubIssues, CHECK_COMMENT, REOPEN_COMMENT } = require('./close-parent.js');
 
 async function run({ parent = { number: 5, state: 'open', body: '' }, children = [], comments = [], parentError } = {}) {
   const calls = [];
@@ -25,19 +25,12 @@ async function run({ parent = { number: 5, state: 'open', body: '' }, children =
 const done = (reason = 'completed') => ({ state: 'closed', state_reason: reason });
 const open = { number: 5, state: 'open' };
 
-test('closes the open parent as completed with a comment when every sub-issue is completed and the body has no unchecked item', async () => {
-  assert.deepEqual(await run({ parent: { ...open, body: '- [x] a\nplain' }, children: [done(), done()] }), [
-    ['comment', 5, CLOSE_COMMENT],
-    ['update', 5, 'closed', 'completed'],
-  ]);
-  assert.equal(CLOSE_COMMENT, '[LLM] All sub-issues are closed.');
-});
-
-test('comments once and keeps the parent open when a sub-issue is not completed or the body has an unchecked item', async () => {
+test('comments once and never closes the parent when every sub-issue is closed', async () => {
   const check = ['comment', 5, CHECK_COMMENT];
-  assert.deepEqual(await run({ parent: open, children: [done(), done('not_planned')] }), [check]);
-  assert.deepEqual(await run({ parent: { ...open, body: 'Tasks\n- [ ] more' }, children: [done()] }), [check]);
-  assert.deepEqual(await run({ parent: { ...open, body: '- [ ] more' }, children: [done()], comments: [{ body: CHECK_COMMENT }] }), []);
+  assert.deepEqual(await run({ parent: { ...open, body: '- [x] a' }, children: [done(), done('not_planned')] }), [check]);
+  assert.deepEqual(await run({ parent: { ...open, body: '- [ ] more' }, children: [done()] }), [check]);
+  assert.deepEqual(await run({ parent: open, children: [done()], comments: [{ body: CHECK_COMMENT }] }), []);
+  assert.equal(CHECK_COMMENT, "[LLM] All sub-issues are closed. Check whether this issue's goal is done, then close it.");
 });
 
 test('leaves the parent alone when a sub-issue is open, it has none, or the parent is closed or missing', async () => {
