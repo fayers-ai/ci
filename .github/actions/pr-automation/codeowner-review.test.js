@@ -99,7 +99,6 @@ test('scheduled recovery leaves unanswered waits and other statuses unchanged', 
     ['old head review with a newer request', { copilotApproved: false, reviews: [['copilot', 'APPROVED', true, 'old']], events: [['reviewed', 'Copilot'], ['review_requested', 'Copilot']] }],
     ['no review', { copilotApproved: false }],
     ['draft', { draft: true }],
-    ['owner wait', {}, (f) => (f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'pending', description: 'Needs a code owner approval' }] } }))],
     ['non-pending status', {}, (f) => (f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'error', description: 'Waiting for the requested Copilot review' }] } }))],
     ['no status', {}, (f) => (f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [] } }))],
   ]) {
@@ -117,6 +116,13 @@ test('scheduled recovery labels an owner approval wait and asks the needed owner
   await recover(f);
   assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending', 'Needs an approval from a collaborator other than the author']]);
   assert.deepEqual(f.labelCalls, [['createLabel', 'pending:approval'], ['addLabels', ['pending:approval']]]);
+  assert.deepEqual(f.requests, [[7, ['alice', 'bob', OWNER]]]);
+});
+
+test('scheduled recovery asks the owners again when a pending owner wait lost its review requests', async () => {
+  const f = scheduled({ author: 'stranger', files: [OWNED_FILE], labels: ['review:maintainers'], copilotComments: [{ id: 1 }] });
+  f.github.rest.repos.getCombinedStatusForRef = async () => ({ data: { statuses: [{ context: 'codeowner-review', state: 'pending', description: 'Needs a code owner approval' }] } });
+  await recover(f);
   assert.deepEqual(f.requests, [[7, ['alice', 'bob', OWNER]]]);
 });
 

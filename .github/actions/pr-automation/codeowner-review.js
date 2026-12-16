@@ -414,7 +414,7 @@ async function recover({ github, context, core, teamClient = github }) {
       await withAgentApproved({ github, context, core, pr }, pr.labels.map(({ name }) => name));
       const { data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref: pr.head.sha });
       const status = statuses.find(({ context }) => context === STATUS_CONTEXT);
-      if (await copilotWaitOver({ github, context, pr, status })) {
+      if ((status?.state === 'pending' && !/Copilot/.test(status.description ?? '')) || (await copilotWaitOver({ github, context, pr, status }))) {
         const [state, description, owners, reviewed, askTeam] = await setReviewStatus({ github, teamClient, context, core, pr });
         if (await syncPendingLabel({ github, context, core, pr, state, description })) {
           await syncRequests({ github, context, core, pr, state, owners, reviewed, askTeam, teamClient });
