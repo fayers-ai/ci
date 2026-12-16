@@ -892,3 +892,14 @@ test('approved:agent is not added when the head moved or review:agent was remove
     assert.deepEqual(approvedAgentCalls(f), []);
   }
 });
+
+test('moving a review:human PR to review:agent creates the label only when the PR lacks it', async () => {
+  const reviews = [['copilot-pull-request-reviewer[bot]', 'APPROVED', true, 'abc', '### \u{1F7E2} Approval recommended']];
+  const creates = async (labels) => {
+    const f = tiered({ author: OWNER, labels, copilotApproved: false, reviews });
+    await gate(f);
+    return f.labelCalls.filter(([call, label]) => call === 'createLabel' && label === 'review:agent');
+  };
+  assert.deepEqual(await creates(['review:human']), [['createLabel', 'review:agent']]);
+  assert.deepEqual(await creates(['review:human', 'review:agent']), []);
+});
