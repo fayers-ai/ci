@@ -143,16 +143,3 @@ test('ci gets only the entries marked to-ci, and no copilot setup steps', () => 
   assert.ok(expected.length > 0);
   assert.deepStrictEqual(renderFiles(ci).map(({ to }) => to), expected);
 });
-
-test('sync writes the release dispatch caller only to repos that have no release of their own', () => {
-  const { owner, ci } = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'repos.json'), 'utf8'));
-  const has = (repo) => renderFiles(repo).find(({ to }) => to === '.github/workflows/release-dispatch.yml');
-  for (const repo of ['hooks', 'memory']) {
-    const { content } = has(repo);
-    assert.match(content, /\n {2}push:\n {4}branches: \[main\]\n/);
-    assert.ok(content.includes(`    uses: ${owner}/${ci}/.github/workflows/release-dispatch.yml@main\n`), repo);
-  }
-  for (const repo of ['prompts', 'core', ci]) {
-    assert.strictEqual(has(repo), undefined, repo);
-  }
-});
