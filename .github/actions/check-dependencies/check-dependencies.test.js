@@ -242,3 +242,13 @@ test('a closed release-please PR still rechecks the PRs that depend on it', asyn
   await check({ github, context, core });
   assert.deepEqual(calls, [['status', 'abc', 'success'], ['status', 'sha6', 'success']]);
 });
+
+test('a sweep reads each open PR from the list and never fetches it again', async () => {
+  const { github, context, core } = fixture({ body: '' });
+  delete context.payload.pull_request;
+  const pull = (number) => ({ number, head: { sha: `sha${number}` }, base: { ref: 'main' }, body: 'No links', labels: [] });
+  github.paginate = async () => [pull(1), pull(2)];
+  github.rest.pulls.get = async () => assert.fail('the list already holds the PR');
+  github.rest.repos.createCommitStatus = async () => {};
+  await check({ github, context, core });
+});
