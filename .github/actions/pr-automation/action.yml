@@ -184,6 +184,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         AUTOMATION_TOKEN: ${{ inputs.automation-token }}
+        CHECKS_UNBLOCKED: ${{ inputs.event-name == 'push' || inputs.event-name == 'pull_request' || (inputs.event-name == 'workflow_run' && inputs.event-action == 'completed') }}
       with:
         retries: 3
         github-token: ${{ inputs.github-token }}
@@ -192,7 +193,7 @@ runs:
           retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { labelBlocked } = require(`${process.env.ACTION_PATH}/label-pr.js`)
-          await labelBlocked({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
+          await labelBlocked({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core, syncStatus: process.env.CHECKS_UNBLOCKED !== 'true' })
 
     - name: Label PRs with unresolved review threads
       if: inputs.event-name == 'schedule' || (inputs.event-name == 'repository_dispatch' && inputs.event-action == 'threads-recheck')
@@ -310,6 +311,7 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         AUTOMATION_TOKEN: ${{ inputs.automation-token }}
+        CHECKS_UNBLOCKED: ${{ inputs.event-name == 'push' || inputs.event-name == 'pull_request' || (inputs.event-name == 'workflow_run' && inputs.event-action == 'completed') }}
       with:
         retries: 3
         github-token: ${{ inputs.github-token }}
@@ -318,7 +320,7 @@ runs:
           retryRateLimits(github)
           require(`${process.env.ACTION_PATH}/../pr-event/pr-event.js`).apply(context)
           const { labelConflicts } = require(`${process.env.ACTION_PATH}/label-conflicts.js`)
-          await labelConflicts({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core })
+          await labelConflicts({ github, removeClient: process.env.AUTOMATION_TOKEN ? retryRateLimits(getOctokit(process.env.AUTOMATION_TOKEN)) : github, context, core, syncStatus: process.env.CHECKS_UNBLOCKED !== 'true' })
 
     - name: Cancel the other runs of a PR whose required check failed
       if: inputs.automation-token != '' && inputs.event-name == 'check_run' && github.event.check_run.conclusion != 'cancelled'

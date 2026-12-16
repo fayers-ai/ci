@@ -128,6 +128,12 @@ test('an open PR gets its unblocked status from its live labels', async () => {
   assert.deepEqual(statuses, [['unblocked', 'head7', 'pending']]);
 });
 
+test('labelBlocked leaves the unblocked status to the caller with syncStatus off', async () => {
+  const { github, context, core, statuses } = blockedFixture({ labels: ['blocked'] });
+  await labelBlocked({ github, context, core, syncStatus: false });
+  assert.deepEqual(statuses, []);
+});
+
 test('already-labelled blocked PR is left alone', async () => {
   const { github, context, core, calls } = blockedFixture({ reviewDecision: 'CHANGES_REQUESTED', labels: ['blocked:changes-requested'] });
   await labelBlocked({ github, context, core });
