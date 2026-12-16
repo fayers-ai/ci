@@ -95,7 +95,7 @@ for (const [name, action, options, expected] of [
   ['requests a review when review:agent leaves a ready PR with a human tier', 'unlabeled', { label: 'review:agent', labels: ['review:human'] }, [REQUEST]],
   ['skips a PR that already had a Copilot review request', 'labeled', { label: 'review:human', events: [{ event: 'review_requested', requested_reviewer: { login: 'Copilot' } }] }, []],
   ['skips a ready PR whose head Copilot already reviewed', 'ready_for_review', { reviews: [copilotOn('abc')] }, []],
-  ['requests a review when a PR is marked ready again after a new commit', 'ready_for_review', { reviews: [copilotOn('old')] }, [REQUEST]],
+  ['skips a PR marked ready again after a new commit when Copilot reviewed an older head', 'ready_for_review', { reviews: [copilotOn('old')] }, []],
   ['skips a PR that Copilot already reviewed', 'labeled', { label: 'review:human', events: [{ event: 'reviewed', user: { login: 'Copilot' } }] }, []],
 ]) {
   test(name, async () => {
