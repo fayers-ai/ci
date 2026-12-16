@@ -37,7 +37,7 @@ Rules for agents that change this repo are in `AGENTS.md`.
 
 ## Releases
 
-- Each repo calls `release-dispatch.yml` on push to main.
+- `releases.yml` runs on a daily schedule and by `workflow_dispatch`.
 - `releases.yml` runs release-please for each repo in `.github/repos.json`, and turns on auto-merge for each release PR.
 - Release notes credit each line's PR author, except bots and the repo owner.
 
