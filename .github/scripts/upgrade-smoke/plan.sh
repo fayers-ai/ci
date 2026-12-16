@@ -1,8 +1,8 @@
 #!/bin/sh
 # Prints "ubuntu=<true|false>" and "macos=<true|false>": which upgrade-smoke jobs to run.
-# A merge group runs macOS. It runs Ubuntu too, unless it has no release commit and its tree
-# matches the head of its PR, which passed the same Ubuntu check.
-# A PR and a push run Ubuntu only.
+# A PR runs both. A merge group runs both too, unless it has no release commit and its tree
+# matches the head of its PR, which passed the same checks.
+# A push runs Ubuntu only.
 # An API read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
 # Reads $EVENT, $REPO, $BASE_SHA, $HEAD_SHA, and $GROUP_REF.
 set -eu
@@ -25,6 +25,7 @@ tree() { api "repos/$REPO/commits/$1" --jq .commit.tree.sha; }
 ubuntu=true
 macos=false
 case "$EVENT" in
+pull_request) macos=true ;;
 merge_group)
     macos=true
     compare
@@ -32,6 +33,7 @@ merge_group)
         pr="$(printf '%s' "$GROUP_REF" | sed -n 's|.*/pr-\([0-9][0-9]*\)-[0-9a-f]*$|\1|p')"
         if [ -n "$pr" ] && [ "$(tree "$HEAD_SHA")" = "$(tree "$(api "repos/$REPO/pulls/$pr" --jq .head.sha)")" ]; then
             ubuntu=false
+            macos=false
         fi
     fi
     ;;
