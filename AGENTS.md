@@ -14,7 +14,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 ## Shared files
 
-- `.github/shared-files.json` lists the files that `sync-shared-files.yml` copies to fayers-ai/prompts, fayers-ai/hooks and fayers-ai/memory, with their place in the caller and their text replacements. `.github/scripts/shared-files.js` writes them, and also writes `.github/workflows/copilot-setup-steps.yml`, built per repo from `templates/copilot-setup-steps.yml` by `copilot-setup-steps.js`.
+- `.github/shared-files.json` lists the files that `sync-shared-files.yml` copies to fayers-ai/prompts, fayers-ai/hooks and fayers-ai/memory, with their place in the caller and their text replacements. An entry with `except` (repo ids) is not written to those repos. `.github/scripts/shared-files.js` writes them, and also writes `.github/workflows/copilot-setup-steps.yml`, built per repo from `templates/copilot-setup-steps.yml` by `copilot-setup-steps.js`.
   - The `pr-template-check` status is the drift check: it checks that each shared file a caller PR changes matches, and fails when the PR deletes one.
   - `templates/paths/*.py` in fayers-ai/.github go to each repo's own folder (`paths-dir` in `.github/repos.json`). The files import nothing from a repo package. `names.py` gives each tool's `repo`, `package` and `command` from the synced `repos.json`, and `OWN` for the caller.
   - `pr-body.js` is the one PR body checker. `pr-body.json` holds the optional sections, the yappy tiers and the lockfiles.

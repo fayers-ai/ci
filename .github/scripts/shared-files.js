@@ -15,7 +15,7 @@ function renderFiles(repo, sharedRoot = process.env.SHARED_ROOT ?? ROOT) {
   const placeholders = (text) => [...text.matchAll(/\{([\w-]+)\}/g)].map(([, key]) => key);
   const fill = (text) => text.replace(/\{([\w-]+)\}/g, (_, key) => values[key]);
   return JSON.parse(readOwn('.github/shared-files.json'))
-    .filter(({ to = '', replace = {}, 'to-ci': toCi = false }) => (repo !== ci || toCi) && [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
+    .filter(({ to = '', replace = {}, 'to-ci': toCi = false, except = [] }) => (repo !== ci || toCi) && !except.includes(id) && [to, ...Object.values(replace)].flatMap(placeholders).every((key) => values[key] !== undefined))
     .map(({ from, to = from, replace = {}, 'keep-caller-inputs': keepCallerInputs = false, 'inputs-from': inputsFrom, source = 'ci' }) => ({
       to: fill(to),
       from,
