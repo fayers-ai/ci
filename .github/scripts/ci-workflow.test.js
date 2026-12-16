@@ -318,6 +318,12 @@ test('setup caches the pnpm store explicitly and saves it only on main', () => {
   assert.match(setup.slice(setup.lastIndexOf('- if:', setup.indexOf('uses: actions/cache/save@'))), /github\.ref == 'refs\/heads\/main'/);
 });
 
+test('the PR event workflow skips events whose reaction can wait, to add fewer checks per PR', () => {
+  const inline = read('.github', 'workflows', 'pr-event.yml');
+  assert.doesNotMatch(inline, /auto_merge_enabled|auto_merge_disabled/);
+  assert.match(inline, /\(github\.event\.action == 'labeled' \|\| github\.event\.action == 'unlabeled'\) && github\.event\.sender\.type == 'Bot'/);
+});
+
 test('the inline PR event job has the automate job permissions, group and inputs, and same-repo PR event runs are skipped', () => {
   const inline = read('.github', 'workflows', 'pr-event.yml');
   const grantsOf = (text) => text.match(/\n {4}permissions:\n((?: {6}\S.*\n)+)/)[1];
