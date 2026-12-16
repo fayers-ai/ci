@@ -160,6 +160,44 @@ test('--base-allowlist passes when counts stay or fall', () => {
   assert.equal(r.code, 0, r.out);
 });
 
+/** Commit a file as base, then move it and run the check against that base. */
+function runMoved(baseText, headText, headCount = 1) {
+  const root = tempDir('name-check-move-');
+  const git = (...a) => spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(root, 'a.py'), baseText);
+  git('add', '.');
+  git('commit', '-q', '-m', 'base');
+  fs.mkdirSync(path.join(root, 'sub'));
+  git('mv', 'a.py', 'sub/a.py');
+  fs.writeFileSync(path.join(root, 'sub/a.py'), headText);
+  fs.writeFileSync(path.join(root, 'names.json'), JSON.stringify(NAMES));
+  fs.writeFileSync(path.join(root, 'allowlist.json'), JSON.stringify({ 'sub/a.py': headCount }));
+  fs.writeFileSync(path.join(root, 'base.json'), JSON.stringify({ 'a.py': 1 }));
+  git('add', '.');
+  git('commit', '-q', '-m', 'move');
+  const r = spawnSync(
+    'python3',
+    [SCRIPT, '--root', root, '--names', path.join(root, 'names.json'), '--allowlist', path.join(root, 'allowlist.json'),
+      '--base-allowlist', path.join(root, 'base.json'), '--base-ref', 'HEAD~1'],
+    { encoding: 'utf8' },
+  );
+  return { code: r.status, out: r.stdout + r.stderr };
+}
+
+const BODY = 'x = "pi"\n' + 'a = 1\n'.repeat(10);
+
+test('--base-ref lets a moved file keep its base count', () => {
+  const r = runMoved(BODY, BODY);
+  assert.equal(r.code, 0, r.out);
+});
+
+test('--base-ref still fails a new hit in a moved file', () => {
+  const r = runMoved(BODY, BODY + 'y = "pi"\n', 2);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /sub\/a\.py: allowlist raises the count to 2, above the base 1/);
+});
+
 test('comments, filters and tuple comparisons in templates', () => {
   const cases = [
     ['{# {% if AGENT == "pi" %} #}x', 0],
