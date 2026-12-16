@@ -1,9 +1,8 @@
-const CLOSE_COMMENT = '[LLM] All sub-issues are closed.';
-const CHECK_COMMENT = '[LLM] All sub-issues are closed. This issue needs a check before it closes.';
+const CHECK_COMMENT = "[LLM] All sub-issues are closed. Check whether this issue's goal is done, then close it.";
 const REOPEN_COMMENT = '[LLM] A sub-issue is open.';
 const SWEEP_DAYS = 7;
 
-/** Closes the parent of the closed issue as completed when every sub-issue is closed as completed and its body has no unchecked task item. Otherwise it comments once that the parent needs a check. */
+/** Comments once on the parent of the closed issue when every sub-issue is closed. It never closes the parent. */
 async function closeCompletedParent({ client, context, core }) {
   const parent = await getParent(client, context, context.payload.issue.number);
   if (parent?.state !== 'open') return;
@@ -13,15 +12,9 @@ async function closeCompletedParent({ client, context, core }) {
     core.info(`Kept #${parent.number} open: its sub-issues are not all closed.`);
     return;
   }
-  if (children.some(({ state_reason }) => state_reason !== 'completed') || /^\s*[-*] \[ \]/m.test(parent.body ?? '')) {
-    const comments = await client.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { ...target, per_page: 100 });
-    if (!comments.some(({ body }) => body === CHECK_COMMENT)) await client.rest.issues.createComment({ ...target, body: CHECK_COMMENT });
-    core.info(`Kept #${parent.number} open: it needs a check.`);
-    return;
-  }
-  await client.rest.issues.createComment({ ...target, body: CLOSE_COMMENT });
-  await client.rest.issues.update({ ...target, state: 'closed', state_reason: 'completed' });
-  core.info(`Closed #${parent.number}.`);
+  const comments = await client.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { ...target, per_page: 100 });
+  if (!comments.some(({ body }) => body === CHECK_COMMENT)) await client.rest.issues.createComment({ ...target, body: CHECK_COMMENT });
+  core.info(`Asked for a check of #${parent.number}.`);
 }
 
 async function getParent(client, context, number) {
@@ -57,4 +50,4 @@ async function reopenParentsWithOpenSubIssues({ client, context, core, now = Dat
   }
 }
 
-module.exports = { closeCompletedParent, reopenParent, reopenParentsWithOpenSubIssues, CLOSE_COMMENT, CHECK_COMMENT, REOPEN_COMMENT };
+module.exports = { closeCompletedParent, reopenParent, reopenParentsWithOpenSubIssues, CHECK_COMMENT, REOPEN_COMMENT };
