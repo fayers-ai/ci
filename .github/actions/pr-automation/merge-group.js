@@ -3,8 +3,9 @@ const { TIERS } = require('./tiers.js');
 const { rateLimitRetry } = require('../rate-limit/rate-limit.js');
 
 const PR_ONLY_CHECKS = ['pr-template-check', 'check-dependencies', 'codeowner-review'];
-const PENDING_READS = 12;
+const PENDING_READS = 14;
 const PENDING_WAIT_MS = 5000;
+const PENDING_WAIT_MAX_MS = 60000;
 const UP_TO_DATE_CONTEXT = 'up-to-date';
 const QUEUE_REF = /^refs\/heads\/gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]+$/;
 const GET_QUEUE_STATE = 'query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id isInMergeQueue mergeQueueEntry { enqueuedAt } autoMergeRequest { enabledAt } labels(first: 100) { nodes { name } } } } }';
@@ -44,7 +45,7 @@ async function settledHeadStates(github, repo, sha, names, delay, retry) {
     for (const [name, state] of await prHeadStates(github, repo, sha, open, retry)) settled.set(name, state);
     open = open.filter((name) => settled.get(name) === 'pending');
     if (attempt === PENDING_READS) break;
-    if (open.length) await delay(PENDING_WAIT_MS);
+    if (open.length) await delay(Math.min(PENDING_WAIT_MS * 2 ** attempt, PENDING_WAIT_MAX_MS));
   }
   return names.map((name) => [name, settled.get(name)]);
 }

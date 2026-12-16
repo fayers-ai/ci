@@ -150,7 +150,19 @@ test('a merge group copies a PR head state that stays pending after the re-reads
   const waits = [];
   const states = await run(QUEUE_REF, { headStatuses: [{ id: 1, context: 'codeowner-review', state: 'pending' }], delay: async (ms) => waits.push(ms) });
   assert.equal(states['group codeowner-review'], 'pending');
-  assert.equal(waits.length, 12);
+  assert.equal(waits.length, 14);
+  assert.ok(waits.reduce((a, b) => a + b) >= 10 * 60 * 1000);
+});
+
+test('a merge group copies a PR head state that passes after several minutes', async () => {
+  const waits = [];
+  const headStatuses = [{ id: 1, context: 'codeowner-review', state: 'pending' }];
+  const delay = async (ms) => {
+    waits.push(ms);
+    if (waits.reduce((a, b) => a + b) >= 5 * 60 * 1000) headStatuses.push({ id: 2, context: 'codeowner-review', state: 'success' });
+  };
+  const states = await run(QUEUE_REF, { headStatuses, delay });
+  assert.equal(states['group codeowner-review'], 'success');
 });
 
 test('a merge group waits and retries a rate-limited PR read, and not another 403', async () => {
@@ -190,6 +202,6 @@ test('a merge group reads the PR head statuses, check runs and branch rules once
   assert.deepEqual(reads, ['rules', 'statuses', 'runs']);
   const pending = [];
   await run(QUEUE_REF, { reads: pending, headStatuses: [{ id: 1, context: 'codeowner-review', state: 'pending' }] });
-  assert.equal(pending.filter((endpoint) => endpoint === 'statuses').length, 13);
+  assert.equal(pending.filter((endpoint) => endpoint === 'statuses').length, 15);
   assert.equal(pending.filter((endpoint) => endpoint === 'rules').length, 1);
 });
