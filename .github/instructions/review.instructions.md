@@ -108,6 +108,7 @@ excludeAgent: "cloud-agent"
 - Flag a test that copies the code's logic or a production table instead of calling the live code.
 - Flag a test tied to live external state, such as dates, registries or service status.
 - Flag one test per item of a repeated case. One representative test covers the behaviour.
+- Do not ask for a parametrized or looped test that only checks each declared value, such as each frontend, option or config entry. Ask for one only where the behaviour differs per item.
 - Flag new tests in a pure refactor. A refactor relies on the existing tests.
 - Flag a tautological test as a finding to fix. It asserts a constant, restates the literal values or structure the code declares, or asserts only what a mock returns, so it cannot fail unless someone edits that value.
 - Flag a tautological comment or docstring as a finding to fix. It only restates the code, its name or its declared values.
