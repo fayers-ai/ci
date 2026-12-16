@@ -121,6 +121,7 @@
         ".github/workflows/hide-outdated-copilot-reviews.yml",
         ".github/workflows/pr-event.yml",
         ".github/workflows/project-automation.yml",
+        ".github/workflows/release-dispatch.yml",
         ".github/workflows/size-comment.yml",
         ".node-version",
         "LICENSE",
