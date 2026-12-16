@@ -12,7 +12,6 @@ on:
       - .github/workflows/pr-event.yml
       - templates/workflows/hide-outdated-copilot-reviews.yml
       - templates/workflows/size-comment.yml
-      - templates/workflows/release-dispatch.yml
       - .github/workflows/project-automation.yml
       - .github/workflows/ci-requested.yml
       - templates/copilot-setup-steps.yml

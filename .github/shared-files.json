@@ -20,7 +20,6 @@
   { "from": "templates/paths/names.py", "source": "shared", "to": "{paths-dir}/names.py", "replace": { "__ID__": "{id}" } },
   { "from": "templates/workflows/hide-outdated-copilot-reviews.yml", "source": "ci", "to": ".github/workflows/hide-outdated-copilot-reviews.yml", "replace": { "__CI__": "{owner}/{ci}" } },
   { "from": "templates/workflows/size-comment.yml", "source": "ci", "to": ".github/workflows/size-comment.yml", "replace": { "__CI__": "{owner}/{ci}" } },
-  { "from": "templates/workflows/release-dispatch.yml", "source": "ci", "to": ".github/workflows/release-dispatch.yml", "replace": { "__CI__": "{owner}/{ci}" }, "except": ["prompts", "core"] },
   {
     "from": ".github/workflows/project-automation.yml",
     "source": "ci",
