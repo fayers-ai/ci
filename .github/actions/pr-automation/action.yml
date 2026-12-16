@@ -468,6 +468,37 @@ runs:
           const { deleteClosedBranch } = require(`${process.env.ACTION_PATH}/delete-branch.js`)
           await deleteClosedBranch({ client: github, context, core })
 
+    - name: Close the parent of a closed issue when all its sub-issues are closed
+      if: ${{ !cancelled() && inputs.automation-token != '' && inputs.event-name == 'issues' && inputs.event-action == 'closed' }}
+      continue-on-error: true
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        retry-exempt-status-codes: 400,401,403,404,409,422
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
+          const { closeCompletedParent } = require(`${process.env.ACTION_PATH}/close-parent/close-parent.js`)
+          await closeCompletedParent({ client: github, context, core })
+
+    - name: Reopen the parent of a reopened issue and parents with an open sub-issue
+      if: ${{ !cancelled() && inputs.automation-token != '' && (inputs.event-name == 'schedule' || inputs.event-name == 'issues' && inputs.event-action == 'reopened') }}
+      continue-on-error: true
+      uses: actions/github-script@v9
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        retries: 3
+        retry-exempt-status-codes: 400,401,403,404,409,422
+        github-token: ${{ inputs.automation-token }}
+        script: |
+          require(`${process.env.ACTION_PATH}/../rate-limit/rate-limit.js`).retryRateLimits(github)
+          const { reopenParent, reopenParentsWithOpenSubIssues } = require(`${process.env.ACTION_PATH}/close-parent/close-parent.js`)
+          if (context.eventName === 'schedule') await reopenParentsWithOpenSubIssues({ client: github, context, core })
+          else await reopenParent({ client: github, context, core })
+
     - name: Cancel the other runs of a merge group whose required check failed
       if: inputs.automation-token != '' && inputs.event-name == 'merge_group'
       uses: actions/github-script@v9
