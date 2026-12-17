@@ -119,6 +119,7 @@
         ".github/workflows/ci-requested.yml",
         ".github/workflows/copilot-setup-steps.yml",
         ".github/workflows/hide-outdated-copilot-reviews.yml",
+        ".github/workflows/issue-scoring.yml",
         ".github/workflows/pr-event.yml",
         ".github/workflows/project-automation.yml",
         ".github/workflows/size-comment.yml",

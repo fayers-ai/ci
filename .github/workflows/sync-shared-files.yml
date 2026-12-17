@@ -11,6 +11,7 @@ on:
       - .node-version
       - .github/workflows/pr-event.yml
       - templates/workflows/hide-outdated-copilot-reviews.yml
+      - templates/workflows/issue-scoring.yml
       - templates/workflows/size-comment.yml
       - .github/workflows/project-automation.yml
       - .github/workflows/ci-requested.yml

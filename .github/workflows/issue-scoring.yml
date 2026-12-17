@@ -1,0 +1,67 @@
+name: Issue scoring
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened]
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      APP_CLIENT_ID:
+        required: false
+      APP_PRIVATE_KEY:
+        required: false
+      CI_BOT_CLIENT_ID:
+        required: false
+      CI_BOT_PRIVATE_KEY:
+        required: false
+
+concurrency:
+  group: issue-scoring
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  score:
+    if: github.event_name != 'issues' || !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/repos.json
+      - id: repos
+        run: |
+          {
+            echo "args<<EOF"
+            jq -r '.owner as $owner | ([.repos[].repo, .ci] | map("--repo \($owner)/\(.)"))[]' .github/repos.json
+            echo "EOF"
+            echo "prompts=$(jq -r '.owner + "/" + (.repos[] | select(.id == "prompts") | .repo)' .github/repos.json)"
+            echo "names=$(jq -r '[.repos[].repo, .ci] | join(",")' .github/repos.json)"
+          } >> "$GITHUB_OUTPUT"
+      - id: app
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.repos.outputs.names }}
+      - name: Score the open issues
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PROMPTS: ${{ steps.repos.outputs.prompts }}
+          REPO_ARGS: ${{ steps.repos.outputs.args }}
+        run: |
+          # shellcheck disable=SC2086
+          uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score $REPO_ARGS --write --dates
+      - name: Fail without a token
+        if: steps.app.outputs.token == ''
+        run: |
+          echo "::error::No GitHub App token was minted"
+          exit 1
