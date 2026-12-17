@@ -51,6 +51,9 @@ jobs:
           fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ steps.repos.outputs.names }}
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          save-cache: false
       - name: Score the open issues
         if: steps.app.outputs.token != ''
         env:
