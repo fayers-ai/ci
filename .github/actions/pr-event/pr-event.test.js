@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { plan } = require('../../../automation/pipeline.js');
+const { planArgs } = require('../../../automation/plan-args.js');
 const { load, apply, PR_EVENT_WORKFLOW, PR_EVENT_PATH } = require('./pr-event.js');
 const { tempDir } = require('../../scripts/temp-dir.js');
 
@@ -216,11 +218,7 @@ test('a recorded review becomes a pull_request_review event, and a review record
 });
 
 test('pr-automation hears a recorded or inline review as the PR review relay did', () => {
-  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
-  for (const step of ['Hold auto-merge on a Copilot review without approval', 'Sync project status']) {
-    const block = action.split('    - name: ').find((text) => text.startsWith(step));
-    assert.match(block, /inputs\.event-name == 'pull_request_review'/, step);
-  }
+  for (const name of ['Hold auto-merge on a Copilot review without approval', 'Sync project status']) assert.ok(plan(planArgs('pull_request_review', 'submitted')).includes(name), name);
 });
 
 test('a PR event run gets its own group, and a same-repo one is skipped', () => {
@@ -336,10 +334,7 @@ test('a requested CI run starts only the CI requested workflow, which no other r
 });
 
 test('pr-automation runs its PR steps on a reconcile event and reads CI results only when CI completed', () => {
-  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
-  for (const step of ['Request a Copilot review', 'Label breaking PR']) {
-    const block = action.split('    - name: ').find((text) => text.startsWith(step));
-    assert.match(block, /reconcile/, step);
-  }
-  assert.match(action, /inputs\.event-action == 'reconcile' && github\.event\.action != 'completed'/);
+  for (const name of ['Request a Copilot review', 'Label breaking PR']) assert.ok(plan(planArgs('pull_request', 'reconcile')).includes(name), name);
+  assert.ok(!plan(planArgs('pull_request', 'reconcile', { payload: { action: 'requested' } })).includes('Label blocked PR'));
+  assert.ok(plan(planArgs('pull_request', 'reconcile', { payload: { action: 'completed' } })).includes('Label blocked PR'));
 });

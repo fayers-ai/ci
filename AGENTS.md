@@ -5,7 +5,7 @@ Rules for changing this repo. The README is for users. Rules shared by every rep
 ## Tests
 
 ```sh
-SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js
+SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js automation/*.test.js
 ```
 
 `just test` runs the same command without `SHARED_ROOT`.
@@ -64,6 +64,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 ## Composite actions
 
+- `pr-automation` runs its steps through one `actions/github-script` step that calls `automation/pipeline.js`. `STEPS` there lists each step in order, with a `when` predicate over `{eventName, payload, inputs}` and a `run` that calls a module of the action. `plan` returns the names of the steps that fit an event. A step that fails stops the later steps, except those marked `always`, and a step marked `continueOnError` only logs its failure. Add or change a step in `pipeline.js`, not in `action.yml`.
 - `setup` installs uv, just and Node, then pnpm and the pnpm packages when `pnpm-lock.yaml` exists, then runs `uv sync --locked` when `uv.lock` exists.
   - It saves the uv and pnpm store caches only on main. Other refs restore them and save nothing.
 - `tested-tree` outputs `same=true` when CI already tested the tree: for a merge group whose tree matches its PR head, and for a push whose commit passed the calling workflow in a merge group run. This repo's `ci.yml` skips its `test` job for a merge group then, and does not run on a push to main. It also outputs `tree`, the tree sha of the commit the run tests.

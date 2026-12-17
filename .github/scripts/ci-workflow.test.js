@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { plan } = require('../../automation/pipeline.js');
+const { planArgs } = require('../../automation/plan-args.js');
 
 process.env.SHARED_ROOT = require('./fixture/shared-root.js').sharedRootFixture();
 
@@ -267,7 +269,7 @@ test('project automation runs for a merge queue CI run, and only the rerun job a
 test('a threads-recheck repository dispatch repairs the threads label, since a resolved thread starts no run', () => {
   assert.match(read('.github', 'workflows', 'project-automation.yml'), /types: \[rebase-queue, dependencies-recheck, threads-recheck\]/);
   assert.match(read('.github', 'workflows', 'pr-automation.yml'), /github.event.action == 'threads-recheck'/);
-  assert.match(read('.github', 'actions', 'pr-automation', 'action.yml'), /event-action == 'threads-recheck'/);
+  assert.ok(plan(planArgs('repository_dispatch', 'threads-recheck')).includes('Label PRs with unresolved review threads'));
 });
 
 test('ci.yml skips the test job for a tree the merge queue already tested, and does not run on push', () => {
@@ -340,7 +342,7 @@ test('the inline PR event job has the automate job permissions, group and inputs
 });
 
 test('the gate steps match the real Copilot code review run name', () => {
-  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
-  assert.ok(action.includes('"Running Copilot Code Review"'));
-  assert.ok(!/"PR review", "Copilot"|"CI", "PR review", "Copilot"/.test(action));
+  const action = read('automation', 'pipeline.js');
+  assert.ok(action.includes("'Running Copilot Code Review'"));
+  assert.ok(!/'PR review', 'Copilot'|'CI', 'PR review', 'Copilot'/.test(action));
 });
