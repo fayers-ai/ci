@@ -37,13 +37,17 @@ test('reruns a job of a failed merge group run that never got a runner', async (
   assert.equal(listed[0].attempt_number, 1);
 });
 
+test('reruns a job of a failed pull request run that never got a runner', async () => {
+  assert.deepEqual((await run({ workflowRun: { event: 'pull_request' } })).reruns, [5]);
+});
+
 test('reruns the unstarted job of a cancelled run too', async () => {
   assert.deepEqual((await run({ workflowRun: { conclusion: 'cancelled' } })).reruns, [5]);
 });
 
-test('reruns nothing for a run that is not a first attempt of a failed merge group run', async () => {
+test('reruns nothing for a run that is not a first attempt of a failed merge group or pull request run', async () => {
   const cases = [
-    { workflowRun: { event: 'pull_request' } },
+    { workflowRun: { event: 'push' } },
     { workflowRun: { conclusion: 'success' } },
     { workflowRun: { run_attempt: 2 } },
   ];

@@ -261,7 +261,7 @@ test('project automation runs for a merge queue CI run, and only the rerun job a
   assert.match(read('.github', 'workflows', 'project-automation.yml'), /\n {2}workflow_run:\n {4}workflows: \[CI, PR event\]\n {4}types: \[completed\]\n {2}check_run:\n/);
   const workflow = read('.github', 'workflows', 'pr-automation.yml');
   assert.match(workflow, /\n {2}fork-pr:\n {4}if: [^\n]*&& !startsWith\(github\.event\.workflow_run\.head_branch, 'gh-readonly-queue\/'\)\n/);
-  assert.match(workflow, /\n {2}rerun-unstarted:\n {4}if: github\.event_name == 'workflow_run' && github\.event\.action == 'completed' && github\.event\.workflow_run\.name == 'CI' && github\.event\.workflow_run\.event == 'merge_group'\n/);
+  assert.match(workflow, /\n {2}rerun-unstarted:\n {4}if: github\.event_name == 'workflow_run' && github\.event\.action == 'completed' && github\.event\.workflow_run\.name == 'CI' && contains\(fromJSON\('\["merge_group", "pull_request"\]'\), github\.event\.workflow_run\.event\)\n/);
 });
 
 test('a threads-recheck repository dispatch repairs the threads label, since a resolved thread starts no run', () => {
