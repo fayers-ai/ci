@@ -167,6 +167,16 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
   - mcp-memory: "Restart the memory server".
   - cline-hooks: "Check the cline-hooks hooks still run", or the cline-hooks `upgrade-smoke` recipe in the cline-hooks job.
 
+## Issue sightings
+
+- `issue-sightings.yml` runs daily and by `workflow_dispatch` (input `dry-run`), one run at a time, in the GitHub environment `posthog-sync`. It runs `.github/scripts/issue-sightings/sync.js`, which turns each telemetry `issue_sighting` row into a `fai-prompts issue score` or `issue create` call on the repo of the row's `package` in `.github/repos.json`. It needs a prompts release that has those commands, installs the latest one, and fails when `fai-prompts issue score --help` fails.
+- `posthog.js` trades the job's GitHub OIDC token for a PostHog token at `https://eu.posthog.com/oauth/token/`, then calls the `issue-sightings` endpoint of project 314035. It retries once on a 429 and fails when the endpoint returns 10000 rows. The PostHog trusted workload must grant `endpoint:read` to a run of this repo in the environment `posthog-sync`. The environment needs a deployment branch rule for `main`, since GitHub creates a missing environment with no rules.
+- The endpoint returns one row per `hash` for the last 90 days, without the internal cohort: the time each install last saw it in `seen`, and the latest `package`, `component`, `flags` and `title`.
+- An issue, open or closed, belongs to a row when its body starts with `<!-- sighting:<hash> -->`. With several open ones, the oldest counts and the run warns. A row that fails validation is skipped with one warning. A row with flags but no kind flag (`Harm`, `Stops sessions`, `Breaks feature`, `User impacting`, `Costly`, `Slow`, `Slows development`, `Technical debt`) is skipped with its own warning.
+- A row whose marker is only on closed issues is skipped, with no score and no new issue. A matched open issue gets `issue score --times-seen N`, where N counts the installs seen since the issue's `createdAt`, or the whole window when it has the `from-telemetry` label. The command never lowers the value.
+- A row with no issue is filed with `--effort-flag 'Open design'`, the `from-telemetry` label, the marker, and a title with mentions, references and markup removed and at most 80 characters. A run files at most 5 issues, the most seen first, and one install is enough.
+- A failed command does not stop the others, and the run fails after them.
+
 ## Name check
 
 - `.github/scripts/name-check/name_check.py` uses only the standard library. Its tests run under `node --test` and call it with `python3`, and give names with `--names` in place of entry points.
