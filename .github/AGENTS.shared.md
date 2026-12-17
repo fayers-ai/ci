@@ -26,4 +26,4 @@ This file lives in [fayers-ai/.github](https://github.com/fayers-ai/.github/blob
 
 ## Design
 
-- Before a change to how the fai tools work together, read the [fai design README](https://github.com/fayers-ai/prompts/blob/main/docs/design/fai/README.md).
+- Follow the fai design principles in the [fai design README](https://github.com/fayers-ai/prompts/blob/main/docs/design/fai/README.md). A review checks a change against them.
