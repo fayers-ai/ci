@@ -2,9 +2,11 @@
 # Prints "ubuntu=<true|false>" and "macos=<true|false>": which upgrade-smoke jobs to run.
 # A PR runs both. A merge group runs both too, unless it has no release commit and its tree
 # matches the head of its PR, which passed the same checks.
-# A push runs Ubuntu only.
+# A push runs both.
+# With $MACOS_PATHS (globs split on whitespace, with **, * and ?), a PR or merge group whose changed files
+# match none of them skips macOS. A list that may be truncated runs macOS.
 # An API read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
-# Reads $EVENT, $REPO, $BASE_SHA, $HEAD_SHA, and $GROUP_REF.
+# Reads $EVENT, $REPO, $BASE_SHA, $HEAD_SHA, $GROUP_REF, and $MACOS_PATHS.
 set -eu
 api() {
     for delay in ${RETRY_DELAYS-10 30 60} ''; do
@@ -20,16 +22,38 @@ api() {
 }
 errors="$(mktemp)"
 trap 'rm "$errors"' EXIT
-compare() { diff="$(api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA")"; }
+compare() { diff="$(api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --paginate)"; }
+# Succeeds when macOS should run: no globs, a possibly truncated list, or a changed file that matches a glob.
+touches_macos_paths() {
+    [ -n "$(printf '%s' "${MACOS_PATHS-}" | tr -d ' \t\n')" ] || return 0
+    names="$(printf '%s' "$diff" | jq -r '.files[]? | .filename, .previous_filename // empty')"
+    [ "$(printf '%s' "$diff" | jq -s '[.[].files // [] | length] | add // 0')" -lt 3000 ] || return 0
+    regex="$(printf '%s\n' $MACOS_PATHS | awk '
+        { out = ""
+          for (i = 1; i <= length($0); i++) {
+              c = substr($0, i, 1)
+              if (c == "*" && substr($0, i, 3) == "**/") { out = out "(.*/)?"; i += 2 }
+              else if (c == "*" && substr($0, i, 2) == "**") { out = out ".*"; i++ }
+              else if (c == "*") out = out "[^/]*"
+              else if (c == "?") out = out "[^/]"
+              else if (index(".+^$(){}|[]\\", c)) out = out "\\" c
+              else out = out c }
+          print "^" out "$" }')"
+    printf '%s\n' "$names" | grep -qE "$regex"
+}
 tree() { api "repos/$REPO/commits/$1" --jq .commit.tree.sha; }
 ubuntu=true
-macos=false
+macos=true
 case "$EVENT" in
-pull_request) macos=true ;;
+pull_request)
+    compare
+    touches_macos_paths || macos=false
+    ;;
 merge_group)
     macos=true
     compare
     if ! printf '%s' "$diff" | jq -r '.commits[].commit.message | split("\n")[0]' | grep -q '^chore(main): release'; then
+        touches_macos_paths || macos=false
         pr="$(printf '%s' "$GROUP_REF" | sed -n 's|.*/pr-\([0-9][0-9]*\)-[0-9a-f]*$|\1|p')"
         if [ -n "$pr" ] && [ "$(tree "$HEAD_SHA")" = "$(tree "$(api "repos/$REPO/pulls/$pr" --jq .head.sha)")" ]; then
             ubuntu=false
