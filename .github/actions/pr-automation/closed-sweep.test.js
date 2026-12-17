@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { plan, dependencyToken } = require('../../../automation/pipeline.js');
+const { planArgs } = require('../../../automation/plan-args.js');
 const { findMissedClosed, replayClosed, SWEEP_WINDOW_MS } = require('./closed-sweep.js');
 const { PROJECT_ID, STATUS_OPTION } = require('./sync-project-status.js');
 
@@ -113,7 +115,14 @@ test('the org token is minted only for a closed or reopened event, or a sweep th
   assert.match(read('.github', 'actions', 'closed-sweep', 'action.yml'), /- name: Find missed closed events\n {6}id: find\n {6}continue-on-error: true\n/);
   assert.ok(workflow.indexOf('- id: missed') < workflow.indexOf('- id: ci-bot-org'));
   assert.match(workflow, /closed-prs: \$\{\{ steps.missed.outputs.numbers \}\}/);
-  const action = read('.github', 'actions', 'pr-automation', 'action.yml');
-  assert.match(action, /- name: Replay missed closed events\n {6}if: inputs.automation-token != '' && !contains\(fromJSON\('\["", "\[\]"\]'\), inputs.closed-prs\)\n/);
-  assert.match(action, /- name: Check dependencies\n[^]*?AUTOMATION_TOKEN: \$\{\{ contains\(fromJSON\('\["closed", "reopened"\]'\), inputs.event-action\) && inputs.dependencies-token \|\| inputs.automation-token \}\}\n/);
+  const replays = (automationToken, closedPrs) => plan(planArgs('push', '', { automationToken, closedPrs })).includes('Replay missed closed events');
+  assert.equal(replays('token', ''), false);
+  assert.equal(replays('token', '[]'), false);
+  assert.equal(replays('token', '[1]'), true);
+  assert.equal(replays('', '[1]'), false);
+  const inputs = { automationToken: 'automation', dependenciesToken: 'org' };
+  assert.equal(dependencyToken({ ...inputs, eventAction: 'closed' }), 'org');
+  assert.equal(dependencyToken({ ...inputs, eventAction: 'reopened' }), 'org');
+  assert.equal(dependencyToken({ ...inputs, eventAction: 'opened' }), 'automation');
+  assert.equal(dependencyToken({ ...inputs, dependenciesToken: '', eventAction: 'closed' }), 'automation');
 });

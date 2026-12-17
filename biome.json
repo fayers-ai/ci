@@ -14,7 +14,8 @@
   "overrides": [
     {
       "includes": [
-        ".github/**/*.test.js"
+        ".github/**/*.test.js",
+        "automation/**/*.test.js"
       ],
       "linter": {
         "rules": {
@@ -33,7 +34,8 @@
   ],
   "files": {
     "includes": [
-      ".github/**/*.js"
+      ".github/**/*.js",
+      "automation/**/*.js"
     ]
   }
 }

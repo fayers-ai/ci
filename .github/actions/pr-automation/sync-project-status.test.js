@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { plan, STEPS } = require('../../../automation/pipeline.js');
+const { planArgs } = require('../../../automation/plan-args.js');
 const { PROJECT_ID, STATUS_FIELD_ID, STATUS_OPTION, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, findPullRequest, isBlocked, isReleasePr, resolveStatus, setStatus, sync } = require('./sync-project-status.js');
 
 const openPr = { state: 'OPEN', isDraft: false, reviewDecision: null };
@@ -105,48 +107,50 @@ test('a PR review event uses the payload PR', async () => {
   assert.equal(await findPullRequest({}, { payload: { pull_request, review: { state: 'approved' } }, repo: { owner: 'o', repo: 'r' } }), pull_request);
 });
 
+const actionNames = () => fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8').split('\n    - name: ').slice(1);
+const stepsFor = (...args) => plan(planArgs(...args));
+
 test('the codeowner review gate runs on pull_request_review events', () => {
-  const action = fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8');
-  assert.match(action, /- name: Codeowner review gate\n      if: \|[^]*?inputs.event-name == 'pull_request_review' \|\|[^]*?continue-on-error/);
+  assert.ok(stepsFor('pull_request_review', 'submitted').includes('Codeowner review gate'));
 });
 
 test('an empty automation token skips only its steps, then fails the job', () => {
-  const steps = fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8').split('\n    - name: ').slice(1);
-  const tokenSteps = steps.filter((step) => step.includes('github-token: ${{ inputs.automation-token }}'));
-  const gated = (step) => /inputs.automation-token != ''/.test(step.split('\n      uses: ')[0]);
-  const envSteps = steps.filter((step) => /AUTOMATION_TOKEN: \$\{\{ (contains\(fromJSON\('\["closed", "reopened"\]'\), inputs\.event-action\) && inputs\.dependencies-token \|\| )?inputs\.automation-token \}\}/.test(step));
-  const fallbackSteps = envSteps.filter((step) => !gated(step));
-  assert.equal(envSteps.length - fallbackSteps.length, 1);
+  const tokenSteps = STEPS.filter((step) => step.client === 'automation');
   assert.equal(tokenSteps.length, 15);
-  assert.equal(fallbackSteps.length, 8);
-  for (const step of tokenSteps) assert.ok(gated(step), step);
-  for (const step of fallbackSteps) assert.match(step, /(removeClient|teamClient): process.env.AUTOMATION_TOKEN \? retryRateLimits\(getOctokit\(process.env.AUTOMATION_TOKEN\)\) : github|getOctokit: \(token\) => retryRateLimits\(getOctokit\(token\)\), token: process.env.AUTOMATION_TOKEN \}/, step);
-  assert.ok(steps.findIndex((step) => step.startsWith('Codeowner review gate')) < steps.length - 1);
+  const events = [['pull_request', 'opened'], ['pull_request', 'closed'], ['pull_request_review', 'submitted'], ['issues', 'closed'], ['issues', 'reopened'], ['schedule', ''], ['merge_group', ''], ['check_run', 'completed'], ['workflow_run', 'completed']];
+  for (const [event, action] of events) {
+    const names = stepsFor(event, action, { automationToken: '', closedPrs: '[1]', payload: { issue: { pull_request: {} }, workflow_run: { name: 'CI' }, check_run: { conclusion: 'failure' } } });
+    for (const step of tokenSteps) assert.ok(!names.includes(step.name), `${step.name} on ${event}`);
+  }
+  const steps = actionNames();
+  assert.ok(steps.findIndex((step) => step.startsWith('Run the PR automation steps')) < steps.length - 1);
   assert.match(steps.at(-1), /^Fail on an empty automation token\n      if: \$\{\{ !cancelled\(\) && inputs.automation-token == '' \}\}\n      shell: bash\n      run: \|\n        echo "::error::[^\n]*\n        exit 1\n$/);
 });
 
 test('the project status sync runs on PR comment events', () => {
-  const action = fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8');
-  assert.match(action, /- name: Sync project status\n      if: \|[^]*?inputs.event-name == 'issue_comment' && github.event.issue.pull_request[^]*?uses:/);
+  assert.ok(stepsFor('issue_comment', 'created', { payload: { issue: { pull_request: {} } } }).includes('Sync project status'));
+  assert.ok(!stepsFor('issue_comment', 'created', { payload: { issue: {} } }).includes('Sync project status'));
 });
 
-const actionStep = (name) => fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8').split('\n    - name: ').find((step) => step.startsWith(`${name}\n`)).split('\n      uses: ')[0];
-
 test('the project status sync runs on every PR event and the workflow runs the codeowner gate handles', () => {
-  const step = actionStep('Sync project status');
-  assert.match(step, /\n        inputs.event-name == 'pull_request' \|\|\n/);
-  assert.equal(step.match(/workflow_run.name\)/g).length, 1);
-  assert.ok(step.includes(actionStep('Codeowner review gate').match(/\(inputs.event-name == 'workflow_run' && contains\(fromJSON\('[^']*'\), github.event.workflow_run.name\)\)/)[0]));
+  assert.ok(stepsFor('pull_request', 'opened').includes('Sync project status'));
+  for (const name of ['CI', 'Running Copilot Code Review', 'Other']) {
+    const names = stepsFor('workflow_run', 'completed', { payload: { workflow_run: { name } } });
+    assert.equal(names.includes('Sync project status'), names.includes('Codeowner review gate'), name);
+    assert.equal(names.includes('Sync project status'), name !== 'Other', name);
+  }
 });
 
 test('blocked labelling also runs on a review, so an approval clears the threads label', () => {
-  assert.match(actionStep('Label blocked PR'), /\n        inputs.event-name == 'pull_request_review' \|\|\n/);
+  assert.ok(stepsFor('pull_request_review', 'submitted').includes('Label blocked PR'));
 });
 
 test('blocked labelling runs on every open PR event and cannot skip the later steps', () => {
-  const step = actionStep('Label blocked PR');
-  assert.match(step, /\(inputs.event-name == 'pull_request' && inputs.event-action != 'closed' && !\(inputs.event-action == 'reconcile' && github.event.action != 'completed'\)\) \|\|\n/);
-  assert.match(step, /\n      continue-on-error: true$/);
+  for (const action of ['opened', 'reopened', 'edited', 'synchronize', 'labeled', 'unlabeled']) assert.ok(stepsFor('pull_request', action).includes('Label blocked PR'), action);
+  assert.ok(!stepsFor('pull_request', 'closed').includes('Label blocked PR'));
+  assert.ok(!stepsFor('pull_request', 'reconcile', { payload: { action: 'requested' } }).includes('Label blocked PR'));
+  assert.ok(stepsFor('pull_request', 'reconcile', { payload: { action: 'completed' } }).includes('Label blocked PR'));
+  assert.equal(STEPS.find((step) => step.name === 'Label blocked PR').continueOnError, true);
 });
 
 const trackedGithub = () => {
@@ -257,11 +261,13 @@ test('an issue status change leaves the item alone when no option matches or it 
 });
 
 test('the project sync runs on issue events and the workflow triggers on opened, transferred and status changed issues', () => {
-  assert.match(actionStep('Sync project status'), /\n        inputs.event-name == 'issues' \|\|\n/);
+  assert.ok(stepsFor('issues', 'opened').includes('Sync project status'));
+
   const workflow = fs.readFileSync(path.join(__dirname, '../../workflows/project-automation.yml'), 'utf8');
   assert.match(workflow, /issues:\n    types: \[opened, closed, reopened, transferred, status_changed\]/);
   assert.match(workflow, /github\.event\.action == 'status_changed' && format\('issue-status-\{0\}', github\.event\.issue\.number\) \|\| /);
-  assert.match(actionStep('Check dependencies'), /inputs.event-name == 'issues' && contains\(fromJSON\('\["closed", "reopened"\]'\), inputs.event-action\)/);
+  for (const action of ['closed', 'reopened']) assert.ok(stepsFor('issues', action).includes('Check dependencies'), action);
+  assert.ok(!stepsFor('issues', 'opened').includes('Check dependencies'));
 });
 
 test('release-please PRs are recognised by their branch', () => {
@@ -362,12 +368,12 @@ test('a release PR event adds no board item', async () => {
 });
 
 test('the dependency check writes unblocked after the other writers, and the template status comes before the conflict labels', () => {
-  const names = fs.readFileSync(path.join(__dirname, 'action.yml'), 'utf8').split('\n    - name: ').slice(1).map((step) => step.split('\n')[0]);
+  const names = STEPS.map((step) => step.name);
   const at = (name) => names.indexOf(name);
   assert.ok(at('Check dependencies') > Math.max(at('Label blocked PR'), at('Label conflicting PR')));
   assert.ok(at('Check the PR template') >= 0 && at('Check the PR template') < at('Label conflicting PR'));
-  for (const name of ['Check dependencies', 'Check the PR template']) assert.match(actionStep(name), /!cancelled\(\)/, name);
-  assert.match(actionStep('Check dependencies'), /inputs.event-name == 'repository_dispatch' && inputs.event-action == 'dependencies-recheck'/);
+  for (const name of ['Check dependencies', 'Check the PR template']) assert.equal(STEPS[at(name)].always, true, name);
+  assert.ok(stepsFor('repository_dispatch', 'dependencies-recheck').includes('Check dependencies'));
 });
 
 const today = () => new Date().toISOString().slice(0, 10);
