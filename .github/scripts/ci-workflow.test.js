@@ -2,8 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { tempDir } = require('./temp-dir.js');
 
 process.env.SHARED_ROOT = require('./fixture/shared-root.js').sharedRootFixture();
 
@@ -123,32 +121,7 @@ test('upgrade-smoke.yml jobs ask for no permission beyond the contents: read its
   const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
   const scopes = [...smoke.matchAll(/^ {4}permissions:\n((?: {6}.+\n)+)/gm)].flatMap((m) => m[1].trim().split('\n').map((l) => l.trim()));
   assert.ok(scopes.length > 0);
-  assert.deepStrictEqual([...new Set(scopes)], ['contents: read', 'actions: read']);
-});
-
-test('upgrade-smoke.yml macOS result warns on a job that got no runner, but not in a release merge group or after a runner started', () => {
-  const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
-  const step = smoke.slice(smoke.indexOf('  upgrade-smoke-macos-result:'));
-  const script = step.slice(step.indexOf('        run: |\n') + '        run: |\n'.length).replace(/^ {10}/gm, '');
-  const dir = tempDir('macos-result-');
-  fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\ncase "$*" in\n  */compare/*) printf "%s\\n" "$COMMITS" ;;\n  *) printf "%b" "$JOBS" ;;\nesac\n', { mode: 0o755 });
-  const run = (env) => spawnSync('bash', ['-c', script], {
-    encoding: 'utf8',
-    env: { PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_NAME: 'pull_request', RESULTS: 'cancelled skipped', COMMITS: 'feat: x', ...env },
-  });
-  const missed = 'cancelled\t\t0\n';
-  const started = 'cancelled\tGitHub Actions 1\t4\n';
-  const failure = 'failure\tGitHub Actions 1\t4\n';
-  assert.strictEqual(run({ RESULTS: 'success skipped', JOBS: '' }).status, 0);
-  const warned = run({ JOBS: missed });
-  assert.strictEqual(warned.status, 0);
-  assert.match(warned.stdout, /::warning::/);
-  assert.strictEqual(run({ JOBS: started }).status, 1);
-  assert.strictEqual(run({ JOBS: missed + failure, RESULTS: 'failure skipped' }).status, 1);
-  assert.strictEqual(run({ JOBS: missed + started }).status, 1);
-  assert.strictEqual(run({ JOBS: missed, GITHUB_EVENT_NAME: 'merge_group', COMMITS: 'chore(main): release 1.0.0' }).status, 1);
-  assert.strictEqual(run({ JOBS: missed, GITHUB_EVENT_NAME: 'merge_group' }).status, 0);
-  assert.strictEqual(run({ JOBS: '' }).status, 1);
+  assert.deepStrictEqual([...new Set(scopes)], ['contents: read']);
 });
 
 test('upgrade-smoke.yml runs the macos-test recipes only on macOS, before the smoke steps', () => {
