@@ -15,6 +15,10 @@ on:
         description: Number of parallel macOS jobs that split the `macos-test` recipes, each run with TEST_SHARD=k/n. With 1, TEST_SHARD stays unset.
         default: 1
         type: number
+      macos-paths:
+        description: Globs, split on whitespace, of the files whose change runs the macOS jobs on a pull request or merge group. `**`, `*` and `?` work. Empty runs macOS on every change.
+        default: ''
+        type: string
 
 permissions: {}
 
@@ -260,6 +264,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+          MACOS_PATHS: ${{ inputs.macos-paths }}
           REPO: ${{ github.repository }}
           WORKFLOW_REPO: ${{ job.workflow_repository }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
@@ -311,14 +316,38 @@ jobs:
     if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Check the macOS jobs passed
         env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RESULTS: ${{ needs.upgrade-smoke-macos.result }} ${{ needs.upgrade-smoke-macos-shards.result }}
         run: |
+          failed=
           for result in $RESULTS; do
             if [ "$result" != success ] && [ "$result" != skipped ]; then
-              echo "::error::A macOS job ended as $result"
-              exit 1
+              failed="$result"
             fi
           done
+          [ -n "$failed" ] || exit 0
+          if [ "$failed" = cancelled ]; then
+            release=false
+            if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+              gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.commits[].commit.message | split("\n")[0]' | grep -q '^chore(main): release' && release=true
+            fi
+            if [ "$release" = false ]; then
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate --jq '.jobs[] | select(.name | contains("upgrade-smoke (macos-latest shard")) | [.conclusion, .runner_name, (.steps | length)] | @tsv' > "$RUNNER_TEMP/macos-jobs"
+              if [ ! -s "$RUNNER_TEMP/macos-jobs" ] || ! awk -F '\t' '$1 != "success" && $1 != "skipped" && !($1 == "cancelled" && $2 == "" && $3 == 0) { bad = 1 } END { exit bad }' "$RUNNER_TEMP/macos-jobs"; then
+                echo "::error::A macOS job ended as cancelled after it got a runner, or the jobs were not found"
+                exit 1
+              fi
+              echo "::warning::GitHub gave a macOS job no runner, so it did not run"
+              exit 0
+            fi
+          fi
+          echo "::error::A macOS job ended as $failed"
+          exit 1
