@@ -1,5 +1,5 @@
 name: Rerun unstarted
-description: Rerun, once, each job of a completed merge group run that GitHub cancelled because no runner took it.
+description: Rerun, once, each job of a completed merge group or pull request run that GitHub cancelled because no runner took it.
 inputs:
   automation-token:
     description: "Token that reruns the jobs"
