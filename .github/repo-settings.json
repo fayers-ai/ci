@@ -234,11 +234,11 @@
       },
       "review:agent": {
         "color": "0e8a16",
-        "description": "Agent review only, no human approval"
+        "description": "An agent may approve, no human approval"
       },
       "review:human": {
         "color": "0e8a16",
-        "description": "Needs one human approval, which may be the owner on their own PR"
+        "description": "Needs the owner approval"
       },
       "review:maintainers": {
         "color": "0e8a16",
@@ -488,7 +488,8 @@
               "type": "merge_queue",
               "parameters": {
                 "check_response_timeout_minutes": 120,
-                "max_entries_to_build": 5
+                "max_entries_to_build": 5,
+                "grouping_strategy": "HEADGREEN"
               }
             },
             {
@@ -497,6 +498,10 @@
                 "required_status_checks": [
                   {
                     "context": "codeowner-review",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "name-check / name-check",
                     "integration_id": 15368
                   },
                   {

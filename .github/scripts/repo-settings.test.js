@@ -195,3 +195,9 @@ test('run --write records labels that the default lacks as the repo override', a
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepStrictEqual(saved.repos.tool.labels, { extra: { color: '111111', description: 'e' } });
 });
+
+test('the review tier labels in repo-settings.json match the labels automation writes', () => {
+  const { TIERS } = require('../actions/pr-automation/tiers.js');
+  const { labels } = require('../repo-settings.json').default;
+  for (const { label } of Object.values(TIERS)) assert.deepStrictEqual(labels[label.name], { color: label.color, description: label.description }, label.name);
+});
