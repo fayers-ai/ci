@@ -49,6 +49,8 @@ def discover(group, enum_module):
     """Read names with fai_core.discovery and enums from a module.
 
     Without fai_core, read the entry points of the group instead.
+    Names of the fai tool kind (fai_core.kinds.FaiTool) are skipped. An older
+    fai_core without that kind keeps every name.
     Returns (names, enums, problems). Every definition that fails to load
     or lacks a string `name` is a problem.
     """
@@ -58,6 +60,12 @@ def discover(group, enum_module):
         from fai_core.discovery import discover as core_discover
     except ImportError:
         core_discover = None
+    try:
+        from fai_core.kinds import FaiTool
+
+        skipped_kinds = (FaiTool,)
+    except ImportError:
+        skipped_kinds = ()
     if core_discover:
         try:
             definitions = core_discover(entry_points=metadata.entry_points(group=group))
@@ -65,6 +73,8 @@ def discover(group, enum_module):
             problems.append(f"fai_core discovery failed: {error!r}")
         else:
             for definition in definitions:
+                if skipped_kinds and issubclass(definition, skipped_kinds):
+                    continue
                 if isinstance(definition.name, str):
                     names.add(definition.name)
                 else:

@@ -265,6 +265,25 @@ test('discovery uses fai_core.discovery when it is importable', () => {
   assert.match(r.stdout, /a\.py: 1 hardcoded name/);
 });
 
+test('discovery skips the fai tool kind of fai_core', () => {
+  const root = tempDir('name-check-kinds-');
+  const pkg = path.join(root, 'site', 'fai_core');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, '__init__.py'), '');
+  fs.writeFileSync(path.join(pkg, 'kinds.py'), 'class FaiTool:\n    pass\n');
+  fs.writeFileSync(
+    path.join(pkg, 'discovery.py'),
+    'from fai_core.kinds import FaiTool\n\nclass Core:\n    name = "core-tool"\n\nclass Fork(FaiTool):\n    name = "fork"\n\ndef discover(*, entry_points=None):\n    return (Core, Fork)\n',
+  );
+  fs.writeFileSync(path.join(root, 'a.py'), 'x = "core-tool"\ny = "fork"\n');
+  const r = spawnSync('python3', [SCRIPT, '--root', root, '--group', 'no.such.group', '--enum-module', '', '--allowlist', path.join(root, 'none.json')], {
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONPATH: path.join(root, 'site') },
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /a\.py: 1 hardcoded name/);
+});
+
 test('discovery reports an entry point whose name is not a string', () => {
   const root = tempDir('name-check-bad-');
   const dist = path.join(root, 'site', 'fakecore-1.0.dist-info');
