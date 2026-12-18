@@ -53,12 +53,12 @@ test('a merge group whose tree matches its PR head runs no job', () => {
   assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' } }), 'ubuntu=false\nmacos=false\n');
 });
 
-test('a merge group whose tree differs from its PR head runs macOS and Ubuntu', () => {
-  assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=true\n');
+test('a merge group whose tree differs from its PR head runs Ubuntu only', () => {
+  assert.strictEqual(plan({ event: 'merge_group' }), 'ubuntu=true\nmacos=false\n');
 });
 
-test('a merge group whose PR head cannot be read runs macOS and Ubuntu', () => {
-  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=true\n');
+test('a merge group whose PR head cannot be read runs Ubuntu only', () => {
+  assert.strictEqual(plan({ event: 'merge_group', trees: { group: 't', pr: 't' }, prReadable: false }), 'ubuntu=true\nmacos=false\n');
 });
 
 test('a PR runs macOS and Ubuntu', () => {
@@ -103,8 +103,8 @@ test('a PR whose file list may be truncated runs macOS', () => {
   assert.strictEqual(plan({ event: 'pull_request', macosPaths: 'src/**', files: many }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a merge group with no changed file under the macOS paths runs Ubuntu only', () => {
-  assert.strictEqual(plan({ event: 'merge_group', macosPaths: 'src/**', files: files('README.md') }), 'ubuntu=true\nmacos=false\n');
+test('a merge group runs Ubuntu only even when a changed file is under the macOS paths', () => {
+  assert.strictEqual(plan({ event: 'merge_group', macosPaths: 'src/**', files: files('src/a.js') }), 'ubuntu=true\nmacos=false\n');
 });
 
 test('a release merge group runs macOS whatever it changed', () => {

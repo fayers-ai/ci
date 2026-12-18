@@ -1,9 +1,9 @@
 #!/bin/sh
 # Prints "ubuntu=<true|false>" and "macos=<true|false>": which upgrade-smoke jobs to run.
-# A PR runs both. A merge group runs both too, unless it has no release commit and its tree
-# matches the head of its PR, which passed the same checks.
+# A PR runs both. A merge group with no release commit runs Ubuntu only, and runs nothing when its tree
+# matches the head of its PR, which passed the same checks. A merge group with a release commit runs both.
 # A push runs both.
-# With $MACOS_PATHS (globs split on whitespace, with **, * and ?), a PR or merge group whose changed files
+# With $MACOS_PATHS (globs split on whitespace, with **, * and ?), a PR whose changed files
 # match none of them skips macOS. A list that may be truncated runs macOS.
 # An API read that hits a rate limit or a 429 response is retried after each delay in $RETRY_DELAYS seconds.
 # Reads $EVENT, $REPO, $BASE_SHA, $HEAD_SHA, $GROUP_REF, and $MACOS_PATHS.
@@ -50,10 +50,9 @@ pull_request)
     touches_macos_paths || macos=false
     ;;
 merge_group)
-    macos=true
     compare
     if ! printf '%s' "$diff" | jq -r '.commits[].commit.message | split("\n")[0]' | grep -q '^chore(main): release'; then
-        touches_macos_paths || macos=false
+        macos=false
         pr="$(printf '%s' "$GROUP_REF" | sed -n 's|.*/pr-\([0-9][0-9]*\)-[0-9a-f]*$|\1|p')"
         if [ -n "$pr" ] && [ "$(tree "$HEAD_SHA")" = "$(tree "$(api "repos/$REPO/pulls/$pr" --jq .head.sha)")" ]; then
             ubuntu=false

@@ -16,7 +16,7 @@ on:
         default: 1
         type: number
       macos-paths:
-        description: Globs, split on whitespace, of the files whose change runs the macOS jobs on a pull request or merge group. `**`, `*` and `?` work. Empty runs macOS on every change.
+        description: Globs, split on whitespace, of the files whose change runs the macOS jobs on a pull request. `**`, `*` and `?` work. Empty runs macOS on every change.
         default: ''
         type: string
 
