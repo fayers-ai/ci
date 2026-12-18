@@ -255,7 +255,9 @@ async function restoreClosedIssues({ github, context, core }) {
   }
 }
 
-async function syncIssueStatus({ github, repo, issue, core }) {
+const REOPEN_FALLBACK_STATUS = 'backlog';
+
+async function syncIssueStatus({ github, repo, issue, core, openIssue = false }) {
   const { data: { status } } = await github.rest.issues.get({ ...repo, issue_number: issue.number });
   const { project, issue: { projectItems } } = await github.graphql(
     `query($projectId: ID!, $issueId: ID!) {
@@ -266,7 +268,8 @@ async function syncIssueStatus({ github, repo, issue, core }) {
     }`,
     { projectId: PROJECT_ID, issueId: issue.node_id }
   );
-  const name = status?.name.toLowerCase();
+  const native = status?.name.toLowerCase();
+  const name = openIssue && (!native || native === 'done') ? REOPEN_FALLBACK_STATUS : native;
   const option = project.field.options.find((candidate) => candidate.name.toLowerCase() === name);
   if (!option) {
     core.info(`No board status named ${status?.name}: skipping.`);
@@ -310,13 +313,45 @@ async function syncIssue({ github, context: { payload, repo }, core }) {
     return syncIssueStatus({ github, repo, issue, core });
   }
   await addToProject(github, (action === 'transferred' ? changes.new_issue : payload.issue).node_id);
+  if (action === 'reopened') {
+    await syncIssueStatus({ github, repo, issue, core, openIssue: true });
+  }
+}
+
+async function listOpenIssuesDone(github, { owner, repo }) {
+  const issues = [];
+  let after = null;
+  do {
+    const { repository: { issues: { nodes, pageInfo } } } = await github.graphql(
+      `query($owner: String!, $repo: String!, $after: String) {
+        repository(owner: $owner, name: $repo) {
+          issues(states: OPEN, first: 50, after: $after) { nodes { id number ${PROJECT_ITEM_FIELDS} } pageInfo { hasNextPage endCursor } }
+        }
+      }`,
+      { owner, repo, after }
+    );
+    issues.push(...nodes.filter((issue) => projectItem(issue)?.fieldValueByName?.optionId === STATUS_OPTION.DONE));
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+  } while (after);
+  return issues;
+}
+
+async function syncDoneOpenIssues({ github, context: { repo }, core }) {
+  for (const { id, number } of await listOpenIssuesDone(github, repo)) {
+    try {
+      await syncIssueStatus({ github, repo, issue: { number, node_id: id }, core, openIssue: true });
+    } catch (error) {
+      core.warning(`Failed to move open issue #${number} off Done: ${error.message}`);
+    }
+  }
 }
 
 async function sync({ github, context, core }) {
   if (context.eventName === 'schedule') {
     await syncOpenPrs({ github, context, core });
     await addMissingIssues({ github, context, core });
-    return restoreClosedIssues({ github, context, core });
+    await restoreClosedIssues({ github, context, core });
+    return syncDoneOpenIssues({ github, context, core });
   }
   if (context.eventName === 'issues') {
     return syncIssue({ github, context, core });
