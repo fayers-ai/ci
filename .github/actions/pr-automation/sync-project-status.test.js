@@ -198,13 +198,11 @@ const syncIssueEvent = async (payload) => {
   return { queries, variables };
 };
 
-test('an opened or reopened issue is added to the project without a status', async () => {
-  for (const action of ['opened', 'reopened']) {
-    const { queries, variables } = await syncIssueEvent({ action, issue: { node_id: 'I_1' } });
-    assert.equal(queries.length, 1);
-    assert.match(queries[0], /addProjectV2ItemById/);
-    assert.equal(variables[0].contentId, 'I_1');
-  }
+test('an opened issue is added to the project without a status', async () => {
+  const { queries, variables } = await syncIssueEvent({ action: 'opened', issue: { node_id: 'I_1' } });
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /addProjectV2ItemById/);
+  assert.equal(variables[0].contentId, 'I_1');
 });
 
 test('a bot or Dependency Dashboard issue is not added to the project', async () => {
@@ -220,7 +218,7 @@ test('a transferred issue adds the issue in the destination repo unless it is pr
   assert.equal((await syncIssueEvent({ action: 'transferred', issue: { node_id: 'I_1' }, changes: changes(true) })).queries.length, 0);
 });
 
-const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user = { type: 'User' }, itemOptionId } = {}) => {
+const syncStatusChange = async (status, { action = 'status_changed', staleStatus = { name: 'Done' }, user = { type: 'User' }, itemOptionId } = {}) => {
   const calls = [];
   const github = {
     graphql: async (query, vars) => {
@@ -228,7 +226,7 @@ const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user =
       if (/options/.test(query)) {
         return { project: { field: { options: [{ id: STATUS_OPTION.IN_PROGRESS, name: 'In Progress' }, { id: 'opt-back', name: 'Backlog' }] } }, issue: { projectItems: { nodes: [{ id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: itemOptionId } }] } } };
       }
-      return {};
+      return { addProjectV2ItemById: { item: { id: 'item' } } };
     },
   };
   github.rest = { issues: { get: async ({ owner, repo, issue_number: number }) => {
@@ -236,7 +234,7 @@ const syncStatusChange = async (status, { staleStatus = { name: 'Done' }, user =
     return { data: { status, issue_field_values: [] } };
   } } };
   github.request = async () => ({});
-  const payload = { action: 'status_changed', issue: { number: 5, node_id: 'I_1', title: 't', user, status: staleStatus } };
+  const payload = { action, issue: { number: 5, node_id: 'I_1', title: 't', user, status: staleStatus } };
   await sync({ github, context: { eventName: 'issues', repo: { owner: 'o', repo: 'r' }, payload }, core: { info() {} } });
   return calls.filter(({ query }) => /updateProjectV2ItemFieldValue/.test(query));
 };
@@ -258,6 +256,43 @@ test('an issue status change leaves the item alone when no option matches or it 
   assert.equal((await syncStatusChange(null)).length, 0);
   assert.equal((await syncStatusChange({ name: 'Backlog' }, { itemOptionId: 'opt-back' })).length, 0);
   assert.equal((await syncStatusChange({ name: 'Backlog' }, { user: { type: 'Bot' } })).length, 0);
+});
+
+test('a reopened issue gets the board status of its current issue status, or Backlog when that is Done or missing', async () => {
+  const updated = async (status) => (await syncStatusChange(status, { action: 'reopened' })).filter(({ vars }) => vars.fieldId === STATUS_FIELD_ID).map(({ vars }) => vars.optionId);
+  assert.deepEqual(await updated({ name: 'In progress' }), [STATUS_OPTION.IN_PROGRESS]);
+  assert.deepEqual(await updated({ name: 'Done' }), ['opt-back']);
+  assert.deepEqual(await updated(null), ['opt-back']);
+});
+
+test('a scheduled run moves open issues off Done on the board and warns when one fails', async () => {
+  const done = { id: 'item', project: { id: PROJECT_ID }, fieldValueByName: { optionId: STATUS_OPTION.DONE } };
+  const issues = [{ number: 1, id: 'I_1', projectItems: { nodes: [done] } }, { number: 2, id: 'I_2', projectItems: { nodes: [{ ...done, fieldValueByName: { optionId: 'opt-prog' } }] } }, { number: 3, id: 'I_3', projectItems: { nodes: [done] } }];
+  const updates = [];
+  const warnings = [];
+  const github = {
+    graphql: async (query, vars) => {
+      if (/updateProjectV2ItemFieldValue/.test(query)) {
+        updates.push(vars);
+        return {};
+      }
+      if (/options/.test(query)) {
+        if (vars.issueId === 'I_3') {
+          throw new Error('boom');
+        }
+        return { project: { field: { options: [{ id: 'opt-back', name: 'Backlog' }] } }, issue: { projectItems: { nodes: [done] } } };
+      }
+      if (/issues\(/.test(query)) {
+        return { repository: { issues: { nodes: issues, pageInfo: { hasNextPage: false } } } };
+      }
+      return { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false } } } };
+    },
+    rest: { issues: { get: async () => ({ data: { status: { name: 'Done' } } }) } },
+  };
+  await sync({ github, context: { eventName: 'schedule', repo: { owner: 'o', repo: 'r' }, payload: {} }, core: { info() {}, warning: (m) => warnings.push(m) } });
+  assert.deepEqual(updates.map(({ itemId, optionId }) => [itemId, optionId]), [['item', 'opt-back']]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /#3/);
 });
 
 test('the project sync runs on issue events and the workflow triggers on opened, transferred and status changed issues', () => {
