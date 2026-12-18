@@ -121,20 +121,20 @@ test('upgrade-smoke.yml splits the macOS tests over macos-shards jobs and keeps 
   assert.match(smoke, /^ {2}upgrade-smoke-macos-result:\n {4}name: upgrade-smoke \(macos-latest\)\n {4}needs: \[plan, upgrade-smoke-macos, upgrade-smoke-macos-shards\]\n/m);
 });
 
-test('upgrade-smoke.yml jobs ask for no permission beyond contents: read, actions: read and actions: write its callers grant', () => {
+test('upgrade-smoke.yml jobs ask for no permission beyond the contents: read its callers grant', () => {
   const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
   const scopes = [...smoke.matchAll(/^ {4}permissions:(?: &permissions)?\n((?: {6}.+\n)+)/gm)].flatMap((m) => m[1].trim().split('\n').map((l) => l.trim()));
   assert.ok(scopes.length > 0);
-  assert.deepStrictEqual([...new Set(scopes)].sort(), ['actions: read', 'actions: write', 'contents: read']);
+  assert.deepStrictEqual([...new Set(scopes)].sort(), ['actions: read', 'contents: read']);
 });
 
-test('a failed job of a merge group run cancels the whole run through the cancel-on-failure action', () => {
+test('a failed job of a merge group run cancels the whole run through the cancel-on-failure action in this repo\'s own CI only', () => {
   const action = read('.github', 'actions', 'cancel-on-failure', 'action.yml');
   assert.match(action, /if: github\.event_name == 'merge_group'/);
   assert.match(action, /gh run cancel "\$GITHUB_RUN_ID" --repo "\$GITHUB_REPOSITORY"/);
-  const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
-  const step = /- if: failure\(\)\n {8}uses: fayers-ai\/ci\/\.github\/actions\/cancel-on-failure@main\n/g;
-  assert.equal(smoke.match(step).length, 2);
+  for (const name of ['upgrade-smoke.yml', 'name-check.yml']) {
+    assert.doesNotMatch(read('.github', 'workflows', name), /cancel-on-failure|actions: write/);
+  }
   const ci = read('.github', 'workflows', 'ci.yml');
   assert.match(ci, /- if: failure\(\)\n {8}uses: \.\/\.github\/actions\/cancel-on-failure\n/);
   assert.match(ci, /^ {2}test:\n(?:.*\n)*? {4}permissions:\n {6}actions: write\n {6}contents: read\n/m);
