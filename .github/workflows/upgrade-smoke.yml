@@ -344,7 +344,7 @@ jobs:
             fi
           done
           [ -n "$failed" ] || exit 0
-          if [ "$failed" = cancelled ]; then
+          if [ "$failed" = cancelled ] || [ "$failed" = abandoned ]; then
             release=false
             if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
               gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.commits[].commit.message | split("\n")[0]' | grep -q '^chore(main): release' && release=true
