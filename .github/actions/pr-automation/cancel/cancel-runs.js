@@ -61,30 +61,4 @@ async function cancelFailedRuns({ github, context, core }) {
   await cancelRuns({ github, context, core }, { ...target, sha: checkRun.head_sha, name: checkRun.name });
 }
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const FAILED = ['failure', 'timed_out'];
-
-// GitHub Actions check runs start no workflow, so the merge group's own automation run polls for a failed required check.
-async function failFastMergeGroup({ github, context, core, delay = wait, maxReads = 220 }) {
-  const { head_sha: sha, base_ref: ref } = context.payload.merge_group;
-  const base = ref.replace(/^refs\/heads\//, '');
-  const required = await requiredChecks({ github, context }, base);
-  const keep = ({ path }) => !path.startsWith(RELAY_PATH) && !path.startsWith(AUTOMATION_PATH);
-  const target = { event: 'merge_group', keep, sha, label: `merge group of ${sha}` };
-  for (let read = 1; read <= maxReads; read++) {
-    const { data } = await github.rest.checks.listForRef({ ...context.repo, ref: sha, per_page: 100 });
-    const failed = data.check_runs.find((checkRun) => FAILED.includes(checkRun.conclusion) && required.includes(checkRun.name));
-    if (failed) {
-      await cancelRuns({ github, context, core }, { ...target, name: failed.name });
-      return;
-    }
-    if (!(await listRuns({ github, context }, target)).length) {
-      return;
-    }
-    if (read < maxReads) {
-      await delay(15000);
-    }
-  }
-}
-
-module.exports = { cancelFailedRuns, failFastMergeGroup };
+module.exports = { cancelFailedRuns };

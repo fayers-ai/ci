@@ -34,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions: &permissions
+      actions: write
       contents: read
     env: &env
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -247,6 +248,8 @@ jobs:
             echo '::error::cline-hooks logged errors'
             exit 1
           fi
+      - if: failure()
+        uses: fayers-ai/ci/.github/actions/cancel-on-failure@main
 
   plan:
     if: github.head_ref != 'release-please--branches--main'
@@ -319,6 +322,8 @@ jobs:
           for recipe in "${recipes[@]}"; do
             just "$recipe"
           done
+      - if: failure()
+        uses: fayers-ai/ci/.github/actions/cancel-on-failure@main
 
   upgrade-smoke-macos-result:
     name: upgrade-smoke (macos-latest)

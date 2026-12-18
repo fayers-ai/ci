@@ -116,7 +116,6 @@ const STEPS = [
   { name: 'Delete the branch of a PR closed unmerged', client: 'automation', relay: true, always: true, when: withToken((args) => onPr(args, 'closed')), run: (args) => automation('delete-branch.js').deleteClosedBranch({ ...args, client: args.github }) },
   { name: 'Ask for a check of a parent when all its sub-issues are closed', client: 'automation', relay: false, continueOnError: true, always: true, when: withToken((args) => isEvent(args, 'issues') && isAction(args, 'closed')), run: (args) => load('pr-automation', 'close-parent', 'close-parent.js').closeCompletedParent({ ...args, client: args.github }) },
   { name: 'Reopen the parent of a reopened issue and parents with an open sub-issue', client: 'automation', relay: false, continueOnError: true, always: true, when: withToken((args) => isEvent(args, 'schedule') || (isEvent(args, 'issues') && isAction(args, 'reopened'))), run: reopenParents },
-  { name: 'Cancel the other runs of a merge group whose required check failed', client: 'automation', relay: false, when: withToken((args) => isEvent(args, 'merge_group')), run: (args) => automation('cancel/cancel-runs.js').failFastMergeGroup(args) },
 ];
 
 /** The names of the steps that run for an event. */

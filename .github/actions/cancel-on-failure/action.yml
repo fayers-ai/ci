@@ -1,0 +1,14 @@
+name: Cancel on failure
+description: "Cancel the whole workflow run of a merge group when a job fails, so its other jobs free their runners. Use as the last step of a job, with `if: failure()`. The job needs `actions: write`."
+inputs:
+  token:
+    description: "token that may cancel runs"
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - if: github.event_name == 'merge_group'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
