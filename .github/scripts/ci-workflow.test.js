@@ -248,6 +248,12 @@ for (const [name, pattern] of [
   });
 }
 
+test('the workflow event filters match the lists the webhook receiver mirrors in constants.js', () => {
+  const list = (file, pattern) => JSON.parse(read('.github', 'workflows', file).match(pattern)[1]);
+  assert.deepStrictEqual(list('project-automation.yml', /contains\(fromJSON\('(\[[^\]]*\])'\), github\.event\.check_run\.conclusion\)/), constants.FAILED_CHECK_RUN_CONCLUSIONS);
+  assert.deepStrictEqual(list('pr-event.yml', /contains\(fromJSON\('(\[[^\]]*\])'\), github\.event\.label\.name\)/), constants.BOT_STATE_LABELS);
+});
+
 test('every unreviewed Renovate group in default.json has a safe branch in constants.js', () => {
   const { packageRules } = JSON.parse(read('default.json'));
   const slugs = packageRules.filter((rule) => rule.groupSlug && !rule.addLabels?.includes('needs-review')).map((rule) => `renovate/${rule.groupSlug}`);

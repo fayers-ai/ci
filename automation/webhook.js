@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
 
 const EVENTS = new Set(['pull_request', 'pull_request_review', 'pull_request_review_comment', 'issue_comment', 'issues', 'check_run']);
 
@@ -15,12 +16,16 @@ const prNumberOf = (payload) => {
   return '';
 };
 
-// project-automation.yml takes only completed check runs that failed or timed out; the check_run steps rely on that.
-const FAILED_CHECK_RUNS = new Set(['failure', 'timed_out']);
+/** The events the workflows filter out before the pipeline runs: see FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. */
+const skipped = (event, payload) => {
+  if (event === 'check_run') return payload.action !== 'completed' || !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
+  const labelEvent = payload.action === 'labeled' || payload.action === 'unlabeled';
+  return event === 'pull_request' && labelEvent && payload.sender?.type === 'Bot' && BOT_STATE_LABELS.includes(payload.label?.name);
+};
 
 const toPipelineArgs = (event, payload) => {
   if (!EVENTS.has(event)) return undefined;
-  if (event === 'check_run' && (payload.action !== 'completed' || !FAILED_CHECK_RUNS.has(payload.check_run?.conclusion))) return undefined;
+  if (skipped(event, payload)) return undefined;
   const eventAction = payload.action || '';
   return { eventName: event, payload, inputs: { eventName: event, eventAction, prNumber: prNumberOf(payload) } };
 };
