@@ -328,12 +328,23 @@ test('every setup-uv call saves its cache only on main', () => {
     ['.github', 'actions', 'prompt-check', 'action.yml'],
     ['.github', 'actions', 'repo-refs', 'action.yml'],
     ['.github', 'workflows', 'upgrade-smoke.yml'],
+    ['.github', 'workflows', 'issue-sightings.yml'],
   ];
   for (const file of files) {
     const text = read(...file);
     const uses = text.match(/uses: astral-sh\/setup-uv@/g).length;
     assert.equal(text.split(mainOnly).length - 1, uses, file.join('/'));
   }
+});
+
+test('issue-sightings.yml runs daily in the posthog-sync environment, one run at a time, with the OIDC token and no stored PostHog key', () => {
+  const sightings = read('.github', 'workflows', 'issue-sightings.yml');
+  assert.match(sightings, /cron: '23 7 \* \* \*'/);
+  assert.match(sightings, /^permissions: \{\}$/m);
+  assert.match(sightings, /concurrency:\n {2}group: issue-sightings\n {2}cancel-in-progress: false/);
+  assert.match(sightings, /environment: posthog-sync\n {4}permissions:\n {6}contents: read\n {6}id-token: write\n/);
+  assert.match(sightings, /\[\.repos\[\]\.repo, \.ci, \.shared\]/);
+  assert.doesNotMatch(sightings, /POSTHOG/);
 });
 
 test('setup caches the pnpm store explicitly and saves it only on main', () => {
