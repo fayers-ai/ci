@@ -178,6 +178,15 @@ test('upgrade-smoke.yml reads the llm-prompts repo from repos.json', () => {
   assert.match(smoke, /prompts_repo="\$\(jq -er '\.repos\[\] \| select\(\.id == "prompts"\) \| \.repo' "\$registry"\)"\n\s+echo "PROMPTS_REPO=\$prompts_repo"/);
 });
 
+test('upgrade-smoke.yml calls fai-prompts when the release under test has it', () => {
+  const smoke = read('.github', 'workflows', 'upgrade-smoke.yml');
+  assert.ok(smoke.includes('echo "PROMPTS_CMD=fai-prompts" >> "$GITHUB_ENV"'));
+  assert.ok(smoke.includes('echo "PROMPTS_CMD=llm-prompts" >> "$GITHUB_ENV"'));
+  assert.ok(smoke.includes('"$cmd" install claude-code'));
+  assert.equal(smoke.split('run: $PROMPTS_CMD update').length - 1, 2);
+  assert.doesNotMatch(smoke, /^\s+(- run: )?llm-prompts (setup|install|update)/m);
+});
+
 test('the prompt-check action reads the llm-prompts repo from its own repos.json', () => {
   const action = read('.github', 'actions', 'prompt-check', 'action.yml');
   assert.match(action, /jq -er '\.repos\[\] \| select\(\.id == "prompts"\) \| \.repo' "\$GITHUB_ACTION_PATH\/\.\.\/\.\.\/repos\.json"/);

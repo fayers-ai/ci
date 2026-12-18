@@ -139,9 +139,18 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           echo "llm-prompts $TAG"
-          uvx --from "git+https://github.com/$OWNER/$PROMPTS_REPO@$TAG" llm-prompts setup --init
-          uvx --from "git+https://github.com/$OWNER/$PROMPTS_REPO@$TAG" llm-prompts setup
-          llm-prompts install claude-code
+          from="git+https://github.com/$OWNER/$PROMPTS_REPO@$TAG"
+          # Releases before fai-prompts only have the deprecated llm-prompts command.
+          if uvx --from "$from" fai-prompts --help > /dev/null 2>&1; then
+            echo "PROMPTS_CMD=fai-prompts" >> "$GITHUB_ENV"
+            cmd=fai-prompts
+          else
+            echo "PROMPTS_CMD=llm-prompts" >> "$GITHUB_ENV"
+            cmd=llm-prompts
+          fi
+          uvx --from "$from" "$cmd" setup --init
+          uvx --from "$from" "$cmd" setup
+          "$cmd" install claude-code
 
       - name: Check the tools are at their latest releases
         env:
@@ -218,12 +227,13 @@ jobs:
           path.write_text(tomlkit.dumps(doc), encoding="utf-8")
           PY
 
-      - run: llm-prompts update
+      # The job sets the tool source to a git URL on purpose, so the second update may print the git-URL notice.
+      - run: $PROMPTS_CMD update
       - name: Restart the memory server
         run: sh "$RUNNER_TEMP/start-memory.sh"
       - run: just upgrade-smoke
       - name: Update again
-        run: llm-prompts update
+        run: $PROMPTS_CMD update
       - name: Check the cline-hooks hooks still run
         if: env.TOOL_ID != 'hooks'
         run: |
