@@ -92,9 +92,9 @@ async function headMovesSince(github, pr, since) {
   return moves && (chain.whole || moves.length < chain.moves.length) ? moves : undefined;
 }
 
-/** The lines `old` has that `current` lost, as [filename, line] pairs, or undefined when `current` is not an ordered subset of `old`. */
+/** The lines `old` has that `current` lost, as [filename, line] pairs, and the files only `current` has, or undefined when the files of `old` in `current` are not ordered subsets. */
 function droppedLines(old, current) {
-  if ([...current.files.keys()].some((key) => !old.files.has(key))) return undefined;
+  const added = [...current.files].filter(([key]) => !old.files.has(key)).map(([, { filename }]) => filename);
   const dropped = [];
   for (const [key, { filename, lines }] of old.files) {
     let next = 0;
@@ -106,14 +106,14 @@ function droppedLines(old, current) {
     }
     dropped.push(...lines.slice(next).map((droppedLine) => [filename, droppedLine]));
   }
-  return dropped;
+  return { dropped, added };
 }
 
-/** Whether the base branch changes between the two merge-bases added or removed each dropped line, counting repeats. */
-async function baseExplains(github, context, old, current, dropped) {
+/** Whether the base branch changes between the two merge-bases added or removed each dropped line, counting repeats, and changed each file that only the new diff has. */
+async function baseExplains(github, context, old, current, { dropped, added }) {
   if (old.mergeBase === current.mergeBase) return false;
   const base = await compareFiles(github, context, `${old.mergeBase}...${current.mergeBase}`);
-  if (!base) return false;
+  if (!base || !added.every((filename) => base.files.some((file) => file.filename === filename))) return false;
   const baseLines = new Map();
   for (const entry of base.files.flatMap((file) => changedLines(file).map((line) => JSON.stringify([file.filename, line])))) baseLines.set(entry, (baseLines.get(entry) ?? 0) + 1);
   const unused = (entry) => {
@@ -130,9 +130,9 @@ async function diffKept(github, context, pr, moves) {
   for (const { before, after } of moves) {
     const [old, current] = await Promise.all([diffAt(before), diffAt(after)]);
     if (old === undefined || current === undefined) return false;
-    const dropped = droppedLines(old, current);
-    if (dropped === undefined) return false;
-    if (dropped.length && !(await baseExplains(github, context, old, current, dropped))) return false;
+    const changes = droppedLines(old, current);
+    if (changes === undefined) return false;
+    if ((changes.dropped.length || changes.added.length) && !(await baseExplains(github, context, old, current, changes))) return false;
   }
   return true;
 }
