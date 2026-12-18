@@ -35,3 +35,7 @@ extend-ignore = [
     "too-many-branches",                     # discover() reads two sources in one linear pass
     "implicit-namespace-package",            # standalone script, run by path and not imported
 ]
+".github/scripts/commit-scopes/commit_scopes.py" = [
+    "print",                                 # command-line tool that reports on stderr
+    "implicit-namespace-package",            # standalone script, run by path and not imported
+]
