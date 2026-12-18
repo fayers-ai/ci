@@ -375,7 +375,7 @@ test('the PR event workflow skips events whose reaction can wait, to add fewer c
 });
 
 test('the inline PR event job has the automate job permissions, group and inputs, and same-repo PR event runs are skipped', () => {
-  const inline = read('.github', 'workflows', 'pr-event.yml');
+  const inline = read('.github', 'workflows', 'pr-event.yml').replace(/\n {2}release:\n[\s\S]*?(?=\n {2}record:)/, '');
   const grantsOf = (text) => text.match(/\n {4}permissions:\n((?: {6}\S.*\n)+)/)[1];
   assert.equal(grantsOf(inline), grantsOf(read('.github', 'workflows', 'project-automation.yml')));
   assert.match(inline, /\n {4}concurrency:\n {6}group: pr-\$\{\{ github\.repository \}\}-\$\{\{ github\.event\.pull_request\.number \}\}\n {6}queue: max\n/);

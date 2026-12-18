@@ -11,7 +11,7 @@
   { "from": ".github/scripts/upgrade-smoke-hooks.sh", "source": "ci" },
   { "from": ".node-version", "source": "ci" },
   { "from": "templates/LICENSE", "source": "shared", "to": "LICENSE" },
-  { "from": ".github/workflows/pr-event.yml", "source": "ci" },
+  { "from": ".github/workflows/pr-event.yml", "source": "ci", "replace": { "uses: ./.github/workflows/release-please.yml": "uses: {owner}/{ci}/.github/workflows/release-please.yml@main" } },
   { "from": "templates/release-please-config.json", "source": "shared", "to": "release-please-config.json", "replace": { "__REPO__": "{package}" } },
   { "from": "templates/renovate.json", "source": "shared", "to": "renovate.json" },
   { "from": "templates/paths/tool_paths.py", "source": "shared", "to": "{paths-dir}/tool_paths.py" },

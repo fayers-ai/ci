@@ -180,13 +180,16 @@ test('apply swaps in the saved event and leaves the context alone without one', 
 test('the PR event workflow records a fork run with no secrets and runs a same-repo run inline', () => {
   const workflow = read('.github', 'workflows', 'pr-event.yml');
   assert.ok(workflow.startsWith(`name: ${PR_EVENT_WORKFLOW}\n`));
-  assert.ok(workflow.includes('    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, enqueued, dequeued]\n'));
+  assert.ok(workflow.includes('    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, enqueued, dequeued, closed]\n'));
   assert.ok(workflow.includes('\n  pull_request_review:\n    types: [submitted, dismissed]\n'));
   assert.match(workflow, /\npermissions: \{\}\n/);
   assert.doesNotMatch(workflow, /pull_request_target|checkout/);
   const jobIf = workflow.match(/\n {4}if: (.*)/g);
-  assert.equal(jobIf.length, 1);
-  assert.match(jobIf[0], /^\n {4}if: \$\{\{ !\(\(github\.event\.action == 'labeled' \|\| github\.event\.action == 'unlabeled'\) && github\.event\.sender\.type == 'Bot' && contains\(/);
+  assert.equal(jobIf.length, 2);
+  assert.match(jobIf[0], /^\n {4}if: github\.event\.action == 'closed' && github\.event\.pull_request\.merged && github\.event\.pull_request\.base\.ref == 'main' && github\.event\.pull_request\.head\.ref == 'release-please--branches--main'$/);
+  assert.ok(workflow.includes('    uses: ./.github/workflows/release-please.yml\n'));
+  jobIf.shift();
+  assert.match(jobIf[0], /^\n {4}if: \$\{\{ github\.event\.action != 'closed' && !\(\(github\.event\.action == 'labeled' \|\| github\.event\.action == 'unlabeled'\) && github\.event\.sender\.type == 'Bot' && contains\(/);
   assert.ok(!jobIf[0].includes('blocked:conflicts') && !jobIf[0].includes('review:'), 'the tier and conflicts label events stay');
   const steps = workflow.split('\n      - ').slice(1);
   const same = 'github.event.pull_request.head.repo.full_name == github.repository';
