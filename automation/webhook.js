@@ -15,8 +15,12 @@ const prNumberOf = (payload) => {
   return '';
 };
 
+// project-automation.yml takes only completed check runs that failed or timed out; the check_run steps rely on that.
+const FAILED_CHECK_RUNS = new Set(['failure', 'timed_out']);
+
 const toPipelineArgs = (event, payload) => {
   if (!EVENTS.has(event)) return undefined;
+  if (event === 'check_run' && (payload.action !== 'completed' || !FAILED_CHECK_RUNS.has(payload.check_run?.conclusion))) return undefined;
   const eventAction = payload.action || '';
   return { eventName: event, payload, inputs: { eventName: event, eventAction, prNumber: prNumberOf(payload) } };
 };
