@@ -31,6 +31,15 @@ test('toPipelineArgs reads the PR number of a PR comment and leaves it empty for
   assert.equal(toPipelineArgs('issues', { action: 'closed', issue: { number: 4 } }).inputs.prNumber, '');
 });
 
+test('toPipelineArgs takes only completed check runs that failed or timed out', () => {
+  const run = (action, conclusion) => toPipelineArgs('check_run', { action, check_run: { name: 'ci', conclusion, head_sha: 'abc', pull_requests: [] } });
+  assert.equal(run('completed', 'failure').eventName, 'check_run');
+  assert.equal(run('completed', 'timed_out').inputs.eventAction, 'completed');
+  for (const conclusion of ['success', 'skipped', 'cancelled', 'neutral']) assert.equal(run('completed', conclusion), undefined);
+  assert.equal(run('created', null), undefined);
+  assert.equal(run('requested_action', 'failure'), undefined);
+});
+
 test('toPipelineArgs returns nothing for an event the pipeline ignores', () => {
   assert.equal(toPipelineArgs('star', { action: 'created' }), undefined);
 });
