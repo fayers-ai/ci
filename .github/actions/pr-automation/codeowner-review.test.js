@@ -441,6 +441,15 @@ test('an owner approved comment before a rebase that kept the diff still holds',
   assert.deepEqual(await outcome(options), [['success'], []]);
 });
 
+test('an owner approved comment holds over a push that adds a file only when the base branch changed that file', async () => {
+  const diff = [{ filename: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n+b' }];
+  const added = [...diff, { filename: 'tests/t.py', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }];
+  const options = { author: OWNER, labels: ['review:human'], comments: [[OWNER, 'approved', BEFORE]], activities: [['abc', PUSHED, 'force_push', 'old']], ...COPILOT_CHANGES };
+  for (const [name, base, expected] of [['changed', [{ filename: 'tests/t.py', status: 'added', patch: '@@ -0,0 +1 @@\n+a' }], 'success'], ['unchanged', [{ filename: 'other.py', status: 'added', patch: '@@ -0,0 +1 @@\n+a' }], 'pending']]) {
+    assert.deepEqual(await outcome({ ...options, diffs: { abc: added, old: diff, 'mb...mb2': base } }), [[expected], []], name);
+  }
+});
+
 test('an owner approved comment does not hold over a merge into the head or a gap in the branch moves', async () => {
   const [EARLY, MERGED] = ['2019-12-31T00:00:00Z', '2020-01-01T12:00:00Z'];
   const changed = [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@\n+c' }];
