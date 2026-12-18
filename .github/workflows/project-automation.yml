@@ -1,8 +1,6 @@
 name: Project automation
 
 on:
-  push:
-    branches: [main]
   issue_comment:
     types: [created, edited, deleted]
   issues:
