@@ -28,7 +28,6 @@ jobs:
   name-check:
     runs-on: ubuntu-latest
     permissions:
-      actions: write
       contents: read
     steps:
       - uses: actions/checkout@v7
@@ -75,5 +74,3 @@ jobs:
           ENUM_MODULE: ${{ inputs.enum-module }}
           SUFFIXES: ${{ inputs.suffixes }}
           ALLOWLIST: ${{ inputs.allowlist }}
-      - if: failure()
-        uses: fayers-ai/ci/.github/actions/cancel-on-failure@main
