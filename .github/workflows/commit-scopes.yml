@@ -1,0 +1,39 @@
+name: Commit scopes
+
+on:
+  workflow_call:
+    inputs:
+      scopes:
+        description: Path of the scopes file in the caller, with the retired scopes as aliases.
+        type: string
+        default: .github/commit-scopes.json
+
+jobs:
+  commit-scopes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: caller
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: workflow
+      - name: Read the scopes file of the base branch
+        working-directory: caller
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          if git cat-file -e "origin/$BASE_REF:$SCOPES" 2>/dev/null; then
+            git show "origin/$BASE_REF:$SCOPES" > "$RUNNER_TEMP/commit-scopes.json"
+          fi
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          SCOPES: ${{ inputs.scopes }}
+      - name: Check the PR title scope
+        run: python3 workflow/.github/scripts/commit-scopes/commit_scopes.py --title "$TITLE" --scopes "$RUNNER_TEMP/commit-scopes.json"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
