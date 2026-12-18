@@ -310,6 +310,29 @@
               }
             }
           ]
+        },
+        "release-tags": {
+          "conditions": {
+            "ref_name": {
+              "exclude": [],
+              "include": [
+                "refs/tags/v*"
+              ]
+            }
+          },
+          "enforcement": "active",
+          "rules": [
+            {
+              "type": "creation"
+            },
+            {
+              "type": "deletion"
+            },
+            {
+              "type": "update"
+            }
+          ],
+          "target": "tag"
         }
       },
       "settings": {
