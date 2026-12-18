@@ -393,3 +393,11 @@ test('the gate steps match the real Copilot code review run name', () => {
   assert.ok(action.includes("'Running Copilot Code Review'"));
   assert.ok(!/'PR review', 'Copilot'|'CI', 'PR review', 'Copilot'/.test(action));
 });
+
+test('issue-scoring.yml reads repos.json from the ci repo and sets its outputs only after the jq reads succeed', () => {
+  const workflow = read('.github', 'workflows', 'issue-scoring.yml');
+  assert.ok(workflow.includes('repository: ${{ job.workflow_repository }}\n          ref: ${{ job.workflow_sha }}\n'));
+  const run = workflow.slice(workflow.indexOf('- id: repos'), workflow.indexOf('- id: app'));
+  assert.ok(run.includes('set -euo pipefail'));
+  assert.ok(run.indexOf('args="$(jq') < run.indexOf('echo "args<<EOF"'));
+});

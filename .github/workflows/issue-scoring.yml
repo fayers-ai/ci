@@ -31,16 +31,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
           sparse-checkout: .github/repos.json
       - id: repos
         run: |
+          set -euo pipefail
+          args="$(jq -r '.owner as $owner | ([.repos[].repo, .ci] | map("--repo \($owner)/\(.)"))[]' .github/repos.json)"
+          prompts="$(jq -r '.owner + "/" + (.repos[] | select(.id == "prompts") | .repo)' .github/repos.json)"
+          names="$(jq -r '[.repos[].repo, .ci] | join(",")' .github/repos.json)"
           {
             echo "args<<EOF"
-            jq -r '.owner as $owner | ([.repos[].repo, .ci] | map("--repo \($owner)/\(.)"))[]' .github/repos.json
+            echo "$args"
             echo "EOF"
-            echo "prompts=$(jq -r '.owner + "/" + (.repos[] | select(.id == "prompts") | .repo)' .github/repos.json)"
-            echo "names=$(jq -r '[.repos[].repo, .ci] | join(",")' .github/repos.json)"
+            echo "prompts=$prompts"
+            echo "names=$names"
           } >> "$GITHUB_OUTPUT"
       - id: app
         uses: fayers-ai/ci/.github/actions/app-token@main
