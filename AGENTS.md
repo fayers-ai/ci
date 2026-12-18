@@ -183,3 +183,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 - Names come from the entry point group (`--group`, default `fai.definitions`) of the installed packages. Each entry point loads a `Definition` subclass of fai-core and its `name` is the name. Enum members come from the Enum classes of `--enum-module` (default `fai_core.capability`). A load failure is reported and fails the check.
 - `--base-allowlist` takes the base branch's allowlist, which the workflow reads with `git show`. `--update` only lowers counts unless `--force-raise` is given.
 - Unknown enum members always fail. Only the hardcoded name count is allowlisted.
+
+## Webhook service
+
+- `automation/webhook.js` checks the `X-Hub-Signature-256` header and maps a ci-bot webhook to the `pipeline.js` arguments. `automation/queue.js` runs the events of one PR in order. The server, Dockerfile and per-repo switch come later.
