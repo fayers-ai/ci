@@ -145,6 +145,7 @@ test('upgrade-smoke.yml macOS result warns on a job that got no runner, but not 
   const warned = run({ JOBS: missed });
   assert.strictEqual(warned.status, 0);
   assert.match(warned.stdout, /::warning::/);
+  assert.strictEqual(run({ JOBS: missed, RESULTS: 'abandoned skipped' }).status, 0);
   assert.strictEqual(run({ JOBS: started }).status, 1);
   assert.strictEqual(run({ JOBS: missed + failure, RESULTS: 'failure skipped' }).status, 1);
   assert.strictEqual(run({ JOBS: missed + started }).status, 1);
