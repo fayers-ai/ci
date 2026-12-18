@@ -1,7 +1,5 @@
 const crypto = require('node:crypto');
-const { FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
-
-const EVENTS = new Set(['pull_request', 'pull_request_review', 'pull_request_review_comment', 'issue_comment', 'issues', 'check_run']);
+const { WEBHOOK_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
 
 const verifySignature = (secret, rawBody, header) => {
   if (!secret || typeof header !== 'string' || !/^sha256=[0-9a-f]{64}$/.test(header)) return false;
@@ -16,15 +14,15 @@ const prNumberOf = (payload) => {
   return '';
 };
 
-/** The events the workflows filter out before the pipeline runs: see FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. */
+/** The events the workflows filter out before the pipeline: see WEBHOOK_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. */
 const skipped = (event, payload) => {
-  if (event === 'check_run') return payload.action !== 'completed' || !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
+  if (!Object.hasOwn(WEBHOOK_ACTIONS, event) || !WEBHOOK_ACTIONS[event].includes(payload.action)) return true;
+  if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
   const labelEvent = payload.action === 'labeled' || payload.action === 'unlabeled';
   return event === 'pull_request' && labelEvent && payload.sender?.type === 'Bot' && BOT_STATE_LABELS.includes(payload.label?.name);
 };
 
 const toPipelineArgs = (event, payload) => {
-  if (!EVENTS.has(event)) return undefined;
   if (skipped(event, payload)) return undefined;
   const eventAction = payload.action || '';
   return { eventName: event, payload, inputs: { eventName: event, eventAction, prNumber: prNumberOf(payload) } };

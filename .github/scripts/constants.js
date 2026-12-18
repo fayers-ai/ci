@@ -2,10 +2,20 @@ const RELEASE_BRANCH_PREFIX = 'release-please--branches--';
 const RELEASE_BRANCH = `${RELEASE_BRANCH_PREFIX}main`;
 const SHARED_FILES_BRANCH = 'bot/shared-files';
 const COPILOT_REVIEWER = 'copilot-pull-request-reviewer[bot]';
-// Workflow event filters that the fayers-ai-bot receiver mirrors: project-automation.yml takes only check runs that
-// completed with one of these conclusions, and pr-event.yml skips a bot's labeled or unlabeled event for these labels.
+// Workflow event filters that the fayers-ai-bot receiver mirrors. WEBHOOK_ACTIONS holds the actions each event's workflow
+// trigger takes: pr-event.yml and project-automation.yml, plus the default opened, synchronize and reopened that CI runs on
+// and relays as reconcile. project-automation.yml takes only check runs that completed with one of
+// FAILED_CHECK_RUN_CONCLUSIONS, and pr-event.yml skips a bot's labeled or unlabeled event for BOT_STATE_LABELS.
+const CI_PULL_REQUEST_ACTIONS = ['opened', 'synchronize', 'reopened'];
+const WEBHOOK_ACTIONS = {
+  pull_request: [...CI_PULL_REQUEST_ACTIONS, 'ready_for_review', 'converted_to_draft', 'edited', 'labeled', 'unlabeled', 'enqueued', 'dequeued', 'closed'],
+  pull_request_review: ['submitted', 'dismissed'],
+  issue_comment: ['created', 'edited', 'deleted'],
+  issues: ['opened', 'closed', 'reopened', 'transferred', 'status_changed'],
+  check_run: ['completed'],
+};
 const FAILED_CHECK_RUN_CONCLUSIONS = ['failure', 'timed_out'];
 const BOT_STATE_LABELS = ['blocked', 'blocked:checks', 'blocked:changes-requested', 'blocked:dependencies', 'blocked:threads', 'pending:approval', 'approved:agent', 'pending:merge-queue'];
 const RENOVATE_SAFE_BRANCHES = ['renovate/all-minor-patch', 'renovate/biome', 'renovate/github-actions', 'renovate/lock-file-maintenance', 'renovate/pi-extensions'];
 
-module.exports = { RELEASE_BRANCH_PREFIX, RELEASE_BRANCH, SHARED_FILES_BRANCH, COPILOT_REVIEWER, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, RENOVATE_SAFE_BRANCHES };
+module.exports = { RELEASE_BRANCH_PREFIX, RELEASE_BRANCH, SHARED_FILES_BRANCH, COPILOT_REVIEWER, CI_PULL_REQUEST_ACTIONS, WEBHOOK_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, RENOVATE_SAFE_BRANCHES };

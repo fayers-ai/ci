@@ -248,6 +248,18 @@ for (const [name, pattern] of [
   });
 }
 
+test('the webhook receiver takes the same event actions as the workflow triggers', () => {
+  const types = (file, event) => {
+    const match = read('.github', 'workflows', file).match(new RegExp(`\\n {2}${event}:\\n {4}types: \\[([^\\]]*)\\]`));
+    return match ? match[1].split(',').map((type) => type.trim()) : [];
+  };
+  const triggers = (event) => [...types('pr-event.yml', event), ...types('project-automation.yml', event)];
+  assert.match(read('.github', 'workflows', 'ci.yml'), /\n {2}pull_request:\n(?! {4}types:)/);
+  const expected = Object.fromEntries(Object.keys(constants.WEBHOOK_ACTIONS).map((event) => [event, triggers(event)]));
+  expected.pull_request.unshift(...constants.CI_PULL_REQUEST_ACTIONS);
+  assert.deepStrictEqual(constants.WEBHOOK_ACTIONS, expected);
+});
+
 test('the workflow event filters match the lists the webhook receiver mirrors in constants.js', () => {
   const list = (file, pattern) => JSON.parse(read('.github', 'workflows', file).match(pattern)[1]);
   assert.deepStrictEqual(list('project-automation.yml', /contains\(fromJSON\('(\[[^\]]*\])'\), github\.event\.check_run\.conclusion\)/), constants.FAILED_CHECK_RUN_CONCLUSIONS);

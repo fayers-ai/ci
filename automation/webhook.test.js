@@ -49,6 +49,17 @@ test('toPipelineArgs skips a bot changing a state label, as pr-event.yml does', 
   assert.equal(label('labeled', 'review:agent', 'Bot').inputs.eventAction, 'labeled');
 });
 
+test('toPipelineArgs takes only the actions the workflow triggers take', () => {
+  assert.equal(toPipelineArgs('pull_request', { action: 'assigned', pull_request: { number: 1 } }), undefined);
+  assert.equal(toPipelineArgs('pull_request', { action: 'synchronize', pull_request: { number: 1 } }).inputs.prNumber, '1');
+  assert.equal(toPipelineArgs('pull_request_review', { action: 'edited', pull_request: { number: 1 } }), undefined);
+  assert.equal(toPipelineArgs('pull_request_review', { action: 'submitted', pull_request: { number: 1 } }).eventName, 'pull_request_review');
+  for (const action of ['edited', 'labeled', 'field_added']) assert.equal(toPipelineArgs('issues', { action, issue: { number: 2 } }), undefined);
+  assert.equal(toPipelineArgs('issues', { action: 'status_changed', issue: { number: 2 } }).inputs.eventAction, 'status_changed');
+  assert.equal(toPipelineArgs('pull_request_review_comment', { action: 'created', pull_request: { number: 1 } }), undefined);
+  assert.equal(toPipelineArgs('constructor', { action: 'created' }), undefined);
+});
+
 test('toPipelineArgs returns nothing for an event the pipeline ignores', () => {
   assert.equal(toPipelineArgs('star', { action: 'created' }), undefined);
 });
