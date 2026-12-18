@@ -3,15 +3,25 @@ run-name: ${{ github.event.action == 'review_requested' && format('review-reques
 
 on:
   pull_request:
-    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, enqueued, dequeued]
+    types: [ready_for_review, converted_to_draft, edited, labeled, unlabeled, enqueued, dequeued, closed]
   pull_request_review:
     types: [submitted, dismissed]
 
 permissions: {}
 
 jobs:
+  release:
+    if: github.event.action == 'closed' && github.event.pull_request.merged && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'release-please--branches--main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-please.yml
+    with:
+      repo: ${{ github.event.repository.name }}
+    secrets:
+      APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
   record:
-    if: ${{ !((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.sender.type == 'Bot' && contains(fromJSON('["blocked", "blocked:checks", "blocked:changes-requested", "blocked:dependencies", "blocked:threads", "pending:approval", "approved:agent", "pending:merge-queue"]'), github.event.label.name)) }}
+    if: ${{ github.event.action != 'closed' && !((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.sender.type == 'Bot' && contains(fromJSON('["blocked", "blocked:checks", "blocked:changes-requested", "blocked:dependencies", "blocked:threads", "pending:approval", "approved:agent", "pending:merge-queue"]'), github.event.label.name)) }}
     runs-on: ubuntu-latest
     concurrency:
       group: pr-${{ github.repository }}-${{ github.event.pull_request.number }}
