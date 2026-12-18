@@ -1,3 +1,4 @@
+const { hunkRanges, lineRanges, droppedLines, withChanged } = require('./diff/kept.js');
 const { findPullRequest, CODEOWNER_REVIEW_CONTEXT: STATUS_CONTEXT } = require('./sync-project-status.js');
 const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotWaitOver, isOwnerPr } = require('./copilot-review.js');
 const { ownerTierLabels } = require('./tier/labels.js'), { withAgentApproved } = require('./agent/approved.js');
@@ -92,28 +93,13 @@ async function headMovesSince(github, pr, since) {
   return moves && (chain.whole || moves.length < chain.moves.length) ? moves : undefined;
 }
 
-/** The lines `old` has that `current` lost, as [filename, line] pairs, and the files only `current` has, or undefined when the files of `old` in `current` are not ordered subsets. */
-function droppedLines(old, current) {
-  const added = [...current.files].filter(([key]) => !old.files.has(key)).map(([, { filename }]) => filename);
-  const dropped = [];
-  for (const [key, { filename, lines }] of old.files) {
-    let next = 0;
-    for (const line of current.files.get(key)?.lines ?? []) {
-      const found = lines.indexOf(line, next);
-      if (found < 0) return undefined;
-      dropped.push(...lines.slice(next, found).map((droppedLine) => [filename, droppedLine]));
-      next = found + 1;
-    }
-    dropped.push(...lines.slice(next).map((droppedLine) => [filename, droppedLine]));
-  }
-  return { dropped, added };
-}
-
 /** Whether the base branch changes between the two merge-bases added or removed each dropped line, counting repeats, and changed each file that only the new diff has. */
-async function baseExplains(github, context, old, current, { dropped, added }) {
+async function baseExplains(github, context, old, current, { dropped, added, extra }) {
   if (old.mergeBase === current.mergeBase) return false;
   const base = await compareFiles(github, context, `${old.mergeBase}...${current.mergeBase}`);
   if (!base || !added.every((filename) => base.files.some((file) => file.filename === filename))) return false;
+  const touches = ({ filename, range }) => range && base.files.some((file) => file.filename === filename && hunkRanges(file.patch, 'new').some(([first, last]) => range[0] <= last && first <= range[1]));
+  if (!extra.every(touches)) return false;
   const baseLines = new Map();
   for (const entry of base.files.flatMap((file) => changedLines(file).map((line) => JSON.stringify([file.filename, line])))) baseLines.set(entry, (baseLines.get(entry) ?? 0) + 1);
   const unused = (entry) => {
@@ -124,15 +110,17 @@ async function baseExplains(github, context, old, current, { dropped, added }) {
 }
 
 /** Whether every move left the PR diff against the base branch as an ordered subset of the previous diff, where the base branch changes the push rebased onto already added or removed each dropped line, counting repeats. */
-async function diffKept(github, context, pr, moves) {
+async function diffKept(github, context, pr, moves, changed = new Set()) {
   const diffs = new Map();
   const diffAt = (sha) => diffs.get(sha) ?? diffs.set(sha, prDiff(github, context, pr, sha)).get(sha);
   for (const { before, after } of moves) {
     const [old, current] = await Promise.all([diffAt(before), diffAt(after)]);
     if (old === undefined || current === undefined) return false;
     const changes = droppedLines(old, current);
-    if (changes === undefined) return false;
-    if ((changes.dropped.length || changes.added.length) && !(await baseExplains(github, context, old, current, changes))) return false;
+    if ((changes.dropped.length || changes.added.length || changes.extra.length) && !(await baseExplains(github, context, old, current, changes))) {
+      for (const filename of [...changes.dropped.map(([name]) => name), ...changes.added, ...changes.extra.map(({ filename: name }) => name)]) changed.add(filename);
+      return false;
+    }
   }
   return true;
 }
@@ -160,20 +148,20 @@ async function prDiff(github, context, pr, sha) {
   const compared = await compareFiles(github, context, `${pr.base.ref}...${sha}`);
   return compared && {
     mergeBase: compared.mergeBase,
-    files: new Map(compared.files.map((file) => [JSON.stringify([file.filename, file.previous_filename, file.status]), { filename: file.filename, lines: changedLines(file, true) }])),
+    files: new Map(compared.files.map((file) => [JSON.stringify([file.filename, file.previous_filename, file.status]), { filename: file.filename, lines: changedLines(file, true), ranges: lineRanges(file) }])),
   };
 }
 
 const isOwnerApproval = ({ body }) => body?.trim().toLowerCase() === APPROVAL_COMMENT;
 
 /** Whether no branch move since `since` changed the PR diff. */
-async function approvalHolds({ github, context, pr }, since) {
+async function approvalHolds({ github, context, pr, changed }, since) {
   const moves = await headMovesSince(github, pr, since);
-  return moves !== undefined && (!moves.length || diffKept(github, context, pr, moves));
+  return moves !== undefined && (!moves.length || diffKept(github, context, pr, moves, changed));
 }
 
 /** Whether the PR diff at the head kept the diff at the reviewed commit, as a push must for `diffKept`. */
-const reviewHolds = ({ github, context, pr }, review) => review.commit_id === pr.head.sha || diffKept(github, context, pr, [{ before: review.commit_id, after: pr.head.sha }]);
+const reviewHolds = ({ github, context, pr, changed }, review) => review.commit_id === pr.head.sha || diffKept(github, context, pr, [{ before: review.commit_id, after: pr.head.sha }], changed);
 
 /** Whether the repo owner's latest review approves and still holds. */
 async function ownerReviewHolds({ github, context, pr, reviews }) {
@@ -200,12 +188,12 @@ async function teamMember({ teamClient, context }, username) {
 }
 
 /** Whether a collaborator outside `excluded` approved by a latest review or an `approved` comment that still holds, or Copilot approved as `copilotApproved` allows. The repo owner's comment counts only on their own PR, and every other approver needs write access. With `team` and a REVIEW_TEAM set, only a team member's approval counts, and Copilot's does not. */
-async function approved({ github, teamClient, context, pr, comments, reviews, allReviews }, excluded, { ownerSelf, team, ownerOnly }) {
+async function approved({ github, teamClient, context, pr, comments, reviews, allReviews, changed }, excluded, { ownerSelf, team, ownerOnly }) {
   const byTeam = team && Boolean(process.env.REVIEW_TEAM);
   if (!byTeam && !ownerOnly && (await copilotApproved({ github, context, pr, allReviews }, ownerSelf))) return true;
   const owner = ownerLogin(context.repo);
-  const approvals = [...latestReviews(await reviews()).values()].filter(({ state }) => state === 'APPROVED').map((review) => [review.user.login.toLowerCase(), () => reviewHolds({ github, context, pr }, review)]);
-  approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr }, created_at)]).filter(([login]) => login !== owner || isOwnerPr(context, pr)));
+  const approvals = [...latestReviews(await reviews()).values()].filter(({ state }) => state === 'APPROVED').map((review) => [review.user.login.toLowerCase(), () => reviewHolds({ github, context, pr, changed }, review)]);
+  approvals.push(...(await comments()).filter((comment) => isOwnerApproval(comment) && comment.user.type !== 'Bot').map(({ user, created_at }) => [user.login.toLowerCase(), () => approvalHolds({ github, context, pr, changed }, created_at)]).filter(([login]) => login !== owner || isOwnerPr(context, pr)));
   for (const [username, holds] of approvals.filter(([login]) => !excluded.includes(login) && (!ownerOnly || login === owner))) {
     try {
       const permitted = byTeam ? await teamMember({ teamClient, context }, username) : username === owner || WRITE_PERMISSIONS.includes((await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username })).data.permission);
@@ -243,7 +231,10 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
   const allReviews = () => (loadedReviews ??= listReviews(github, context.repo, pr.number));
   const reviews = async () => (await allReviews()).filter((review) => !isCopilotReview(review));
   const ownerPr = isOwnerPr(context, pr);
-  const { state, description, tier } = await tierResult(await withAgentApproved({ github, context, core, pr }, await ownerTierLabels({ github, context, core, pr, ownerApprovedAfter: (time) => ownerApprovedAfter({ github, context, pr, reviews }, time) })), (needed) => approved({ github, teamClient, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed), ownerPr);
+  const changed = new Set();
+  const result = await tierResult(await withAgentApproved({ github, context, core, pr }, await ownerTierLabels({ github, context, core, pr, ownerApprovedAfter: (time) => ownerApprovedAfter({ github, context, pr, reviews }, time) })), (needed) => approved({ github, teamClient, context, pr, comments, reviews, allReviews, changed }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed), ownerPr);
+  const { state, tier } = result;
+  const description = withChanged(result, changed);
   const selfApproves = Boolean(tier?.ownerSelf) && ownerPr;
   if (selfApproves) await (state === 'pending' ? assignOwner : unassignOwner)({ github, context, core, pr });
   const repoOwner = ownerLogin(context.repo);
