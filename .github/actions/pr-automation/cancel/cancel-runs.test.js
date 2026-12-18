@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { cancelFailedRuns, failFastMergeGroup } = require('./cancel-runs.js');
+const { cancelFailedRuns } = require('./cancel-runs.js');
 
 const RUNS = [
   { id: 1, event: 'pull_request', path: '.github/workflows/ci.yml', head_branch: 'feat/x' },
@@ -64,62 +64,4 @@ test('cancels nothing for a merge group when the check is not required or the ch
 test('ignores a run that already ended and rethrows other errors', async () => {
   assert.deepEqual((await run({ cancelError: Object.assign(new Error('done'), { status: 409 }) })).cancelled, []);
   await assert.rejects(run({ cancelError: Object.assign(new Error('denied'), { status: 403 }) }), /denied/);
-});
-
-function groupGithub({ checks, runs, required = ['test'], cancelled = [] }) {
-  const reads = { checks: 0 };
-  const github = {
-    paginate: async (fn, args) => (fn === 'rules' ? [{ type: 'required_status_checks', parameters: { required_status_checks: required.map((context) => ({ context })) } }] : fn(args)),
-    rest: {
-      repos: { getBranchRules: 'rules' },
-      checks: {
-        listForRef: async () => {
-          const data = checks[Math.min(reads.checks++, checks.length - 1)];
-          return { data: { check_runs: data } };
-        },
-      },
-      actions: {
-        listWorkflowRunsForRepo: async ({ status }) => ({ data: { workflow_runs: runs.filter((candidate) => candidate.status === status) } }),
-        cancelWorkflowRun: async ({ run_id }) => {
-          cancelled.push(run_id);
-        },
-      },
-    },
-  };
-  return { github, reads, cancelled };
-}
-
-const MERGE_GROUP = { repo: { owner: 'o', repo: 'r' }, payload: { merge_group: { head_sha: 'sha1', base_ref: 'refs/heads/main' } } };
-const GROUP_RUNS = [
-  { id: 1, status: 'in_progress', event: 'merge_group', path: '.github/workflows/ci.yml@refs/heads/main' },
-  { id: 2, status: 'queued', event: 'merge_group', path: '.github/workflows/ci.yml@refs/heads/main' },
-  { id: 3, status: 'in_progress', event: 'merge_group', path: '.github/workflows/project-automation.yml@refs/heads/main' },
-  { id: 4, status: 'in_progress', event: 'merge_group', path: '.github/workflows/pr-event.yml@refs/heads/main' },
-  { id: 5, status: 'in_progress', event: 'push', path: '.github/workflows/ci.yml@refs/heads/main' },
-];
-
-test('fail-fast waits for a required check to fail, then cancels the other merge group runs', async () => {
-  const { github, reads, cancelled } = groupGithub({
-    checks: [[{ name: 'test', status: 'in_progress', conclusion: null }], [{ name: 'test', status: 'completed', conclusion: 'failure' }]],
-    runs: GROUP_RUNS,
-  });
-  await failFastMergeGroup({ github, context: MERGE_GROUP, core: { info() {} }, delay: async () => {} });
-  assert.equal(reads.checks, 2);
-  assert.deepEqual(cancelled, [1, 2]);
-});
-
-test('fail-fast cancels nothing when only a check that is not required fails, and stops once no run is left', async () => {
-  const { github, cancelled } = groupGithub({
-    checks: [[{ name: 'lint', status: 'completed', conclusion: 'failure' }]],
-    runs: GROUP_RUNS.map((candidate) => ({ ...candidate, status: candidate.id === 3 ? 'in_progress' : 'completed' })),
-  });
-  await failFastMergeGroup({ github, context: MERGE_GROUP, core: { info() {} }, delay: async () => {} });
-  assert.deepEqual(cancelled, []);
-});
-
-test('fail-fast gives up after the wait limit', async () => {
-  const { github, reads, cancelled } = groupGithub({ checks: [[{ name: 'test', status: 'in_progress', conclusion: null }]], runs: GROUP_RUNS });
-  await failFastMergeGroup({ github, context: MERGE_GROUP, core: { info() {} }, delay: async () => {}, maxReads: 3 });
-  assert.equal(reads.checks, 3);
-  assert.deepEqual(cancelled, []);
 });

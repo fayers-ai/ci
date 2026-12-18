@@ -116,7 +116,7 @@ test('the codeowner review gate runs on pull_request_review events', () => {
 
 test('an empty automation token skips only its steps, then fails the job', () => {
   const tokenSteps = STEPS.filter((step) => step.client === 'automation');
-  assert.equal(tokenSteps.length, 15);
+  assert.equal(tokenSteps.length, 14);
   const events = [['pull_request', 'opened'], ['pull_request', 'closed'], ['pull_request_review', 'submitted'], ['issues', 'closed'], ['issues', 'reopened'], ['schedule', ''], ['merge_group', ''], ['check_run', 'completed'], ['workflow_run', 'completed']];
   for (const [event, action] of events) {
     const names = stepsFor(event, action, { automationToken: '', closedPrs: '[1]', payload: { issue: { pull_request: {} }, workflow_run: { name: 'CI' }, check_run: { conclusion: 'failure' } } });
