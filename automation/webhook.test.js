@@ -40,6 +40,15 @@ test('toPipelineArgs takes only completed check runs that failed or timed out', 
   assert.equal(run('requested_action', 'failure'), undefined);
 });
 
+test('toPipelineArgs skips a bot changing a state label, as pr-event.yml does', () => {
+  const label = (action, name, type) => toPipelineArgs('pull_request', { action, label: { name }, sender: { type }, pull_request: { number: 3 } });
+  assert.equal(label('labeled', 'pending:merge-queue', 'Bot'), undefined);
+  assert.equal(label('unlabeled', 'blocked:checks', 'Bot'), undefined);
+  assert.equal(label('labeled', 'pending:merge-queue', 'User').inputs.prNumber, '3');
+  assert.equal(label('labeled', 'blocked:conflicts', 'Bot').inputs.eventAction, 'labeled');
+  assert.equal(label('labeled', 'review:agent', 'Bot').inputs.eventAction, 'labeled');
+});
+
 test('toPipelineArgs returns nothing for an event the pipeline ignores', () => {
   assert.equal(toPipelineArgs('star', { action: 'created' }), undefined);
 });
