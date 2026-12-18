@@ -19,8 +19,11 @@ const withToken = (when) => (args) => hasToken(args) && when(args);
 /** Whether CI sets the unblocked status itself, so the label steps leave it alone. */
 const checksUnblocked = (args) => isEvent(args, 'push', 'pull_request') || (isEvent(args, 'workflow_run') && isAction(args, 'completed'));
 
+/** Whether the dependency check searches the other repos, with the dependencies token. */
+const usesDependenciesToken = (inputs) => ['closed', 'reopened'].includes(inputs.eventAction);
+
 /** The token the dependency check searches the other repos with. */
-const dependencyToken = (inputs) => (['closed', 'reopened'].includes(inputs.eventAction) && inputs.dependenciesToken) || inputs.automationToken;
+const dependencyToken = (inputs) => (usesDependenciesToken(inputs) && inputs.dependenciesToken) || inputs.automationToken;
 
 const gateWhen = (args) =>
   onPr(args, 'opened', 'reopened', 'synchronize', 'ready_for_review', 'converted_to_draft', 'edited', 'reconcile', 'labeled', 'unlabeled', 'review_requested', 'review_request_removed', 'auto_merge_enabled') ||
@@ -164,4 +167,4 @@ async function run({ context, core, exec, getOctokit, inputs, steps = STEPS, app
   if (failure) throw failure;
 }
 
-module.exports = { STEPS, plan, run, dependencyToken };
+module.exports = { STEPS, plan, run, dependencyToken, usesDependenciesToken };

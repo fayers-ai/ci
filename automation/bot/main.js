@@ -1,0 +1,39 @@
+const pipeline = require('../pipeline.js');
+const { createReceiver } = require('./server.js');
+const { readConfig, withJobEnv, jobArgs, jobTokens } = require('../job/shim.js');
+const { createTokenSource } = require('../job/token.js');
+
+const log = (line) => console.log(line);
+
+/** The retries of the `actions/github-script` step that runs `pr-automation`. */
+const RETRY = { retries: 3, doNotRetry: [400, 401, 403, 404, 409, 422] };
+
+const main = async () => {
+  const config = readConfig(process.env);
+  const { getOctokit: octokit } = await import('@actions/github');
+  const getOctokit = (token) => octokit(token, { retry: RETRY });
+  const tokenSource = config.dryRun ? undefined : createTokenSource({ appId: config.appId, privateKey: config.privateKey });
+
+  const runJob = async (job) => {
+    const tokens = await jobTokens(tokenSource, job);
+    await withJobEnv(config, () => pipeline.run(jobArgs(job, { tokens, config, getOctokit, log: (line) => log(`[${job.deliveryId}] ${line}`) })));
+  };
+
+  const receiver = createReceiver({ config, runJob, log });
+  receiver.server.listen(config.port, () => log(`listening on ${config.port}${config.dryRun ? ' (dry run)' : ''}, repos: ${config.repos.join(', ') || 'none'}`));
+
+  const stop = async (signal) => {
+    log(`${signal}: draining`);
+    const timeout = new Promise((resolve) => setTimeout(resolve, config.shutdownMs, 'timeout').unref());
+    const result = await Promise.race([receiver.shutdown().then(() => 'drained'), timeout]);
+    log(`shutdown ${result}`);
+    process.exit(result === 'drained' ? 0 : 1);
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+};
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

@@ -1,0 +1,153 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const http = require('node:http');
+const { createReceiver } = require('./server.js');
+
+const SECRET = 'test-secret';
+const sign = (body) => `sha256=${crypto.createHmac('sha256', SECRET).update(body).digest('hex')}`;
+const payload = { action: 'opened', number: 7, pull_request: { number: 7 }, repository: { full_name: 'o/r' } };
+
+const start = async (settings = {}, options = {}) => {
+  const logs = [];
+  const jobs = [];
+  const config = { webhookSecret: SECRET, repos: [], coalesceMs: 0, dryRun: true, project: 'true', ...settings };
+  const receiver = createReceiver({ config, runJob: async (job) => jobs.push(job), log: (line) => logs.push(line), ...options });
+  await new Promise((resolve) => receiver.server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${receiver.server.address().port}`;
+  return { receiver, url, logs, jobs };
+};
+
+const post = (url, body, headers = {}) =>
+  fetch(`${url}/`, {
+    method: 'POST',
+    body,
+    headers: { 'x-github-event': 'pull_request', 'x-github-delivery': 'd-1', 'x-hub-signature-256': sign(body), ...headers },
+  });
+
+test('a signed event for a repo not in AUTOMATION_REPOS is accepted and runs nothing', async () => {
+  const { receiver, url, logs, jobs } = await start();
+  const res = await post(url, JSON.stringify(payload));
+  assert.equal(res.status, 202);
+  assert.equal(await res.text(), 'not enabled');
+  await receiver.shutdown();
+  assert.deepEqual(jobs, []);
+  assert.deepEqual(logs, []);
+});
+
+test('in dry run a signed event for an enabled repo logs its plan and runs no job', async () => {
+  const { receiver, url, logs, jobs } = await start({ repos: ['o/r'] });
+  const res = await post(url, JSON.stringify(payload));
+  assert.equal(res.status, 202);
+  assert.equal(await res.text(), 'queued');
+  await receiver.shutdown();
+  assert.deepEqual(jobs, []);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^dry run d-1 o\/r#pr-7 pull_request\|opened\|\|\|: .*Label PR by area/);
+});
+
+test('an enabled event runs one job with its delivery, and a repeat before the run is coalesced', async () => {
+  const { receiver, url, jobs } = await start({ repos: ['o/r'], dryRun: false, coalesceMs: 50 });
+  assert.equal(await (await post(url, JSON.stringify(payload))).text(), 'queued');
+  assert.equal(await (await post(url, JSON.stringify(payload), { 'x-github-delivery': 'd-2' })).text(), 'coalesced');
+  await receiver.shutdown();
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].deliveryId, 'd-2');
+  assert.equal(jobs[0].eventName, 'pull_request');
+  assert.equal(jobs[0].inputs.prNumber, '7');
+});
+
+test('the receiver rejects bad requests', async () => {
+  const { receiver, url } = await start({ repos: ['o/r'] }, { maxBytes: 200 });
+  const body = JSON.stringify(payload);
+  assert.equal((await post(url, body, { 'x-hub-signature-256': sign('other') })).status, 401);
+  assert.equal((await post(url, 'x'.repeat(201))).status, 413);
+  assert.equal((await post(url, '{')).status, 400);
+  assert.equal((await post(url, body, { 'x-github-delivery': '' })).status, 400);
+  assert.equal(await (await post(url, '{}', { 'x-github-event': 'push' })).text(), 'ignored');
+  assert.equal((await fetch(`${url}/`)).status, 405);
+  assert.equal((await fetch(`${url}/other`, { method: 'POST' })).status, 404);
+  const health = await fetch(`${url}/healthz`);
+  assert.equal(health.status, 200);
+  assert.equal(await health.text(), 'ok');
+  await receiver.shutdown();
+});
+
+test('the receiver answers 503 while every body slot is in use, and an aborted body frees its slot', async () => {
+  const { receiver, url } = await start({}, { maxReading: 1 });
+  const arrived = new Promise((resolve) => receiver.server.once('request', resolve));
+  const slow = http.request(`${url}/`, { method: 'POST', headers: { 'content-length': 100 } });
+  slow.on('error', () => {});
+  slow.write('{');
+  const held = await arrived;
+  const busy = await post(url, JSON.stringify(payload));
+  assert.equal(busy.status, 503);
+  const closed = new Promise((resolve) => held.once('close', resolve));
+  slow.destroy();
+  await closed;
+  assert.equal((await post(url, JSON.stringify(payload))).status, 202);
+  await receiver.shutdown();
+});
+
+test('shutdown marks the receiver draining and waits for queued jobs', async () => {
+  let finish;
+  let started;
+  const running = new Promise((resolve) => (started = resolve));
+  const { receiver, url, jobs } = await start(
+    { repos: ['o/r'], dryRun: false },
+    {
+      runJob: (job) =>
+        new Promise((resolve) => {
+          finish = () => resolve(jobs.push(job));
+          started();
+        }),
+    },
+  );
+  await post(url, JSON.stringify(payload));
+  await running;
+  const done = receiver.shutdown();
+  assert.equal(receiver.draining(), true);
+  finish();
+  await done;
+  assert.equal(jobs.length, 1);
+});
+
+test('shutdown waits for the job of a request still sending its body', async () => {
+  const jobs = [];
+  const runJob = async (job) => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    jobs.push(job);
+  };
+  const { receiver, url } = await start({ repos: ['o/r'], dryRun: false }, { runJob });
+  const body = JSON.stringify(payload);
+  const arrived = new Promise((resolve) => receiver.server.once('request', resolve));
+  const req = http.request(`${url}/`, { method: 'POST', headers: { connection: 'close', 'content-length': Buffer.byteLength(body), 'x-github-event': 'pull_request', 'x-github-delivery': 'd-1', 'x-hub-signature-256': sign(body) } });
+  const res = new Promise((resolve) => req.on('response', resolve));
+  req.write(body.slice(0, 10));
+  await arrived;
+  const done = receiver.shutdown();
+  req.end(body.slice(10));
+  assert.equal((await res).statusCode, 202);
+  await done;
+  assert.equal(jobs.length, 1);
+});
+
+test('a failed job is logged and later jobs still run', async () => {
+  const logs = [];
+  let calls = 0;
+  const { receiver, url } = await start(
+    { repos: ['o/r'], dryRun: false },
+    {
+      log: (line) => logs.push(line),
+      runJob: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('boom');
+      },
+    },
+  );
+  await post(url, JSON.stringify(payload));
+  await post(url, JSON.stringify({ ...payload, action: 'edited' }), { 'x-github-delivery': 'd-2' });
+  await receiver.shutdown();
+  assert.equal(calls, 2);
+  assert.deepEqual(logs, ['job d-1 o/r#pr-7 failed: boom']);
+});

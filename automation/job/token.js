@@ -1,0 +1,76 @@
+const crypto = require('node:crypto');
+const { setTimeout: wait } = require('node:timers/promises');
+
+const API = 'https://api.github.com';
+const RETRY_DELAYS_MS = [1000, 3000];
+const EXPIRY_MARGIN_MS = 5 * 60_000;
+
+const base64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+const appJwt = (appId, privateKey, nowMs) => {
+  const iat = Math.floor(nowMs / 1000) - 60;
+  const unsigned = `${base64url({ alg: 'RS256', typ: 'JWT' })}.${base64url({ iat, exp: iat + 600, iss: appId })}`;
+  return `${unsigned}.${crypto.sign('sha256', Buffer.from(unsigned), privateKey).toString('base64url')}`;
+};
+
+const createTokenSource = ({ appId, privateKey, fetch = globalThis.fetch, now = Date.now, marginMs = EXPIRY_MARGIN_MS, delay = wait }) => {
+  const installations = new Map();
+  const tokens = new Map();
+
+  const send = (method, path, body) =>
+    fetch(`${API}${path}`, {
+      method,
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${appJwt(appId, privateKey, now())}`, 'content-type': 'application/json', 'user-agent': 'fayers-ai-bot', 'x-github-api-version': '2022-11-28' },
+      body: body && JSON.stringify(body),
+    }).catch((error) => ({ error }));
+
+  const call = async (method, path, body) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const res = await send(method, path, body);
+      if (res.ok) return res.json();
+      const retry = attempt < RETRY_DELAYS_MS.length && (res.error || res.status >= 500);
+      if (!retry) {
+        if (res.error) throw res.error;
+        const { message } = await res.json().catch(() => ({}));
+        throw new Error(`token mint ${res.status}: ${message ?? ''}`);
+      }
+      await delay(RETRY_DELAYS_MS[attempt]);
+    }
+  };
+
+  const ownerOf = (fullName) => fullName.split('/')[0].toLowerCase();
+
+  const mint = async (fullName, body) => {
+    const owner = ownerOf(fullName);
+    if (!installations.has(owner)) installations.set(owner, (await call('GET', `/repos/${fullName}/installation`)).id);
+    const { token, expires_at } = await call('POST', `/app/installations/${installations.get(owner)}/access_tokens`, body);
+    return { token, expiresAt: Date.parse(expires_at) };
+  };
+
+  const cached = (key, fullName, body) => {
+    const entry = tokens.get(key);
+    if (entry?.pending) return entry.pending;
+    if (entry && entry.expiresAt - marginMs > now()) return Promise.resolve(entry.token);
+    const pending = mint(fullName, body).then(
+      (minted) => {
+        tokens.set(key, minted);
+        return minted.token;
+      },
+      (error) => {
+        tokens.delete(key);
+        throw error;
+      },
+    );
+    tokens.set(key, { pending });
+    return pending;
+  };
+
+  return {
+    /** A token for this repo alone. */
+    forRepo: (fullName) => cached(fullName.toLowerCase(), fullName, { repositories: [fullName.split('/')[1]] }),
+    /** A token for every repo of the installation of this repo's owner. */
+    forOwner: (fullName) => cached(ownerOf(fullName), fullName),
+  };
+};
+
+module.exports = { createTokenSource };
