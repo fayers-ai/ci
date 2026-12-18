@@ -57,3 +57,30 @@ test('an idle key is forgotten', async () => {
   await queue.add('k', async () => {});
   assert.equal(queue.size(), 0);
 });
+
+test('jobs with one key and coalesce token run once, as the newest job, after the delay', async () => {
+  const timers = [];
+  const queue = createQueue({ delayMs: 50, setTimer: (fn) => timers.push(fn), clearTimer: () => {} });
+  const ran = [];
+  const first = queue.add('k', async () => ran.push('first'), { coalesce: 't' });
+  const second = queue.add('k', async () => ran.push('second') && 'second', { coalesce: 't' });
+  const other = queue.add('k', async () => ran.push('other'), { coalesce: 'u' });
+  assert.equal(queue.isPending('k', 't'), true);
+  assert.deepEqual(ran, []);
+  for (const fire of timers.slice(1)) fire();
+  assert.equal(await first, 'second');
+  assert.equal(await second, 'second');
+  await other;
+  assert.deepEqual(ran, ['second', 'other']);
+  assert.equal(queue.isPending('k', 't'), false);
+});
+
+test('drain runs the waiting jobs at once and resolves when every job is done', async () => {
+  const queue = createQueue({ delayMs: 60_000 });
+  const ran = [];
+  queue.add('a', async () => ran.push('a'), { coalesce: 't' });
+  queue.add('b', async () => ran.push('b'));
+  await queue.drain();
+  assert.deepEqual(ran.sort(), ['a', 'b']);
+  assert.equal(queue.size(), 0);
+});

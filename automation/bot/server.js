@@ -1,0 +1,124 @@
+const http = require('node:http');
+const { createQueue } = require('../queue.js');
+const { plan } = require('../pipeline.js');
+const { verifySignature, toPipelineArgs, queueKey, coalesceToken } = require('../webhook.js');
+
+/** GitHub caps a webhook payload at 25 MiB. */
+const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_READING = 8;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const readBody = (req, maxBytes) =>
+  new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length']) > maxBytes) return reject(new HttpError(413, 'payload too large'));
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= maxBytes) chunks.push(chunk);
+    });
+    req.on('end', () => (size > maxBytes ? reject(new HttpError(413, 'payload too large')) : resolve(Buffer.concat(chunks))));
+    req.on('error', reject);
+    req.on('close', () => reject(new HttpError(400, 'request aborted')));
+  });
+
+/** Reads at most `maxReading` bodies at once, as the signature is checked only after the whole body is read. */
+const createBodyReader = (maxBytes, maxReading) => {
+  let reading = 0;
+  return async (req) => {
+    if (reading >= maxReading) throw new HttpError(503, 'busy');
+    reading += 1;
+    try {
+      return await readBody(req, maxBytes);
+    } finally {
+      reading -= 1;
+    }
+  };
+};
+
+const parseEvent = (req, raw, secret) => {
+  if (!verifySignature(secret, raw, req.headers['x-hub-signature-256'])) throw new HttpError(401, 'bad signature');
+  const eventName = req.headers['x-github-event'];
+  const deliveryId = req.headers['x-github-delivery'];
+  if (!eventName || !deliveryId) throw new HttpError(400, 'missing event headers');
+  try {
+    return { eventName, deliveryId, payload: JSON.parse(raw.toString('utf8')) };
+  } catch {
+    throw new HttpError(400, 'bad JSON');
+  }
+};
+
+const dryRunInputs = (inputs, config) => ({ ...inputs, githubToken: 'dry-run', automationToken: 'dry-run', dependenciesToken: '', project: config.project, closedPrs: '' });
+
+/**
+ * The webhook receiver. A signed event of an enabled repo is answered 202 and queued in memory by PR,
+ * coalesced with a waiting event of the same kind, then run through `runJob` one job at a time.
+ * In dry run it logs the planned steps in place of `runJob`.
+ */
+const createReceiver = ({ config, runJob, log = console.log, maxBytes = MAX_BYTES, maxReading = MAX_READING, setTimer }) => {
+  const queue = createQueue({ delayMs: config.coalesceMs, setTimer });
+  const lane = createQueue();
+  const enabled = new Set(config.repos);
+  const read = createBodyReader(maxBytes, maxReading);
+  let draining = false;
+
+  const execute = (job, key, token) => {
+    if (!config.dryRun) return lane.add('all', () => runJob(job));
+    log(`dry run ${job.deliveryId} ${key} ${token}: ${plan({ ...job, inputs: dryRunInputs(job.inputs, config) }).join(', ')}`);
+    return Promise.resolve();
+  };
+
+  const accept = ({ eventName, deliveryId, payload }) => {
+    const args = toPipelineArgs(eventName, payload);
+    if (!args) return 'ignored';
+    if (!enabled.has(String(payload.repository?.full_name).toLowerCase())) return 'not enabled';
+    const key = queueKey(eventName, payload);
+    const token = coalesceToken(eventName, payload);
+    const status = queue.isPending(key, token) ? 'coalesced' : 'queued';
+    const job = { deliveryId, ...args };
+    queue.add(key, () => execute(job, key, token), { coalesce: token }).catch((error) => log(`job ${deliveryId} ${key} failed: ${error.message}`));
+    return status;
+  };
+
+  const route = async (req) => {
+    const path = new URL(req.url, 'http://receiver').pathname;
+    if (path === '/healthz' && req.method === 'GET') return [200, 'ok'];
+    if (path !== '/') throw new HttpError(404, 'not found');
+    if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
+    if (draining) throw new HttpError(503, 'shutting down');
+    return [202, accept(parseEvent(req, await read(req), config.webhookSecret))];
+  };
+
+  const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => {
+    route(req).then(
+      ([status, text]) => res.writeHead(status, { 'content-type': 'text/plain' }).end(text),
+      (error) => {
+        if (!(error instanceof HttpError)) log(`request failed: ${error.message}`);
+        res.writeHead(error.status ?? 500, { 'content-type': 'text/plain', connection: 'close' }).end(error.status ? error.message : 'error');
+      },
+    );
+  });
+
+  return {
+    server,
+    draining: () => draining,
+    /** Stops new events, closes the server and waits for every queued job. */
+    async shutdown() {
+      draining = true;
+      const closed = new Promise((resolve) => server.close(resolve));
+      server.closeIdleConnections();
+      await closed;
+      await queue.drain();
+      await lane.drain();
+    },
+  };
+};
+
+module.exports = { createReceiver, MAX_BYTES };

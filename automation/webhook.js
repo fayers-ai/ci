@@ -23,8 +23,21 @@ const toPipelineArgs = (event, payload) => {
 
 const queueKey = (_event, payload) => {
   const repo = payload.repository?.full_name;
-  const number = prNumberOf(payload);
-  return `${repo}#${number || 'issues'}`;
+  const number = prNumberOf(payload) || payload.check_run?.pull_requests?.[0]?.number;
+  if (number) return `${repo}#pr-${number}`;
+  if (payload.check_run) return `${repo}#sha-${payload.check_run.head_sha}`;
+  return `${repo}#issue-${payload.issue?.number ?? ''}`;
 };
 
-module.exports = { verifySignature, toPipelineArgs, queueKey };
+const coalesceToken = (event, payload) =>
+  [
+    event,
+    payload.action,
+    payload.label?.name,
+    payload.requested_reviewer?.login ?? payload.requested_team?.slug,
+    payload.check_run && `${payload.check_run.name}:${payload.check_run.conclusion}`,
+  ]
+    .map((part) => part ?? '')
+    .join('|');
+
+module.exports = { verifySignature, toPipelineArgs, queueKey, coalesceToken };

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { verifySignature, toPipelineArgs, queueKey } = require('./webhook.js');
+const { verifySignature, toPipelineArgs, queueKey, coalesceToken } = require('./webhook.js');
 
 const sign = (secret, body) => `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
 
@@ -35,8 +35,27 @@ test('toPipelineArgs returns nothing for an event the pipeline ignores', () => {
   assert.equal(toPipelineArgs('star', { action: 'created' }), undefined);
 });
 
-test('queueKey groups the events of one PR and gives other events no key', () => {
-  assert.equal(queueKey('pull_request', { repository: { full_name: 'o/r' }, pull_request: { number: 7 } }), 'o/r#7');
-  assert.equal(queueKey('pull_request_review', { repository: { full_name: 'o/r' }, pull_request: { number: 7 } }), 'o/r#7');
-  assert.equal(queueKey('issues', { repository: { full_name: 'o/r' }, issue: { number: 2 } }), 'o/r#issues');
+test('queueKey groups the events of one PR, a check run by its PR or else its head commit, and an issue by its number', () => {
+  const repository = { full_name: 'o/r' };
+  assert.equal(queueKey('pull_request', { repository, pull_request: { number: 7 } }), 'o/r#pr-7');
+  assert.equal(queueKey('pull_request_review', { repository, pull_request: { number: 7 } }), 'o/r#pr-7');
+  assert.equal(queueKey('check_run', { repository, check_run: { head_sha: 'abc', pull_requests: [{ number: 7 }] } }), 'o/r#pr-7');
+  assert.equal(queueKey('check_run', { repository, check_run: { head_sha: 'abc', pull_requests: [] } }), 'o/r#sha-abc');
+  assert.equal(queueKey('issues', { repository, issue: { number: 2 } }), 'o/r#issue-2');
+});
+
+test('coalesceToken tells apart events that differ in action, label, reviewer or check', () => {
+  const tokens = [
+    coalesceToken('pull_request', { action: 'labeled', label: { name: 'a' } }),
+    coalesceToken('pull_request', { action: 'labeled', label: { name: 'b' } }),
+    coalesceToken('pull_request', { action: 'unlabeled', label: { name: 'a' } }),
+    coalesceToken('pull_request', { action: 'review_requested', requested_reviewer: { login: 'x' } }),
+    coalesceToken('pull_request', { action: 'review_requested', requested_team: { slug: 'x-team' } }),
+    coalesceToken('check_run', { action: 'completed', check_run: { name: 'ci', conclusion: 'failure' } }),
+    coalesceToken('check_run', { action: 'completed', check_run: { name: 'ci', conclusion: 'success' } }),
+    coalesceToken('pull_request', { action: 'synchronize' }),
+  ];
+  assert.equal(new Set(tokens).size, tokens.length);
+  assert.ok(tokens.every((token) => !token.includes('undefined')));
+  assert.equal(coalesceToken('pull_request', { action: 'synchronize', after: '1' }), coalesceToken('pull_request', { action: 'synchronize', after: '2' }));
 });

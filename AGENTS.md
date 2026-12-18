@@ -5,7 +5,7 @@ Rules for changing this repo. The README is for users. Rules shared by every rep
 ## Tests
 
 ```sh
-SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js automation/*.test.js
+SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js automation/*.test.js automation/*/*.test.js
 ```
 
 `just test` runs the same command without `SHARED_ROOT`.
@@ -40,7 +40,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 - `.node-version` sets the Node version of CI and the upgrade smoke job. `sync-shared-files.yml` copies it to each repo. The shared Renovate preset `default.json` in fayers-ai/.github skips every file the sync writes, `.node-version` included. Only this repo's `renovate.json` updates them, in the canonical copies.
 - The upgrade smoke and prompt checks workflows read `repos.json` and `.node-version` at their own workflow commit.
 - `templates/renovate.json` in fayers-ai/.github is the stub `renovate.json` the sync writes to every repo in `.github/repos.json`. It only extends `github>fayers-ai/ci`, so a repo setting goes in `default.json` in fayers-ai/.github. This repo is not in the registry, so its own `renovate.json` is never overwritten. `default.json` scopes the prompts-only rules to `fayers-ai/prompts` with `matchRepositories`: the `pi/settings.json` regex manager matches only a file of that name, and the pi extensions group and the `1 day` `minimumReleaseAge` use `matchRepositories`.
-- This repo's `renovate.json` keeps the shared preset's automerge. One regex manager in it updates the Renovate version pin in `renovate-config.yml`, which runs only on a change to the Renovate config. Another updates the biome version in the `$schema` URL of `biome.json`.
+- This repo's `renovate.json` keeps the shared preset's automerge. One regex manager in it updates the Renovate version pin in `renovate-config.yml`, which runs only on a change to the Renovate config. Another updates the biome version in the `$schema` URL of `biome.json`. A third updates the yq release with the sha256 of its `checksums` file, and the fayers-ai/.github commit, in `automation/bot/Dockerfile`. The fayers-ai/.github commit update does not automerge.
 - To add a repo, add its entry to `.github/repos.json`, run `.github/scripts/repo-settings.js --write` and commit the file, then link the repo to org project 1 with the GraphQL mutation `linkProjectV2ToRepository`. An unlinked repo's items never reach the project.
 
 ## Repo settings
@@ -186,4 +186,9 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 
 ## Webhook service
 
-- `automation/webhook.js` checks the `X-Hub-Signature-256` header and maps a ci-bot webhook to the `pipeline.js` arguments. `automation/queue.js` runs the events of one PR in order. The server, Dockerfile and per-repo switch come later.
+- `automation/webhook.js` checks the `X-Hub-Signature-256` header, maps a ci-bot webhook to the `pipeline.js` arguments, and gives each event its queue key and coalesce token. The key is the PR, else the head commit of a `check_run`, else the issue. The token is the event, action, label, requested reviewer or team, and check name and conclusion.
+- `automation/queue.js` runs the events of one key in order. An event waits `COALESCE_MS`, and a later event with the same key and token replaces it.
+- `automation/bot/` holds the fayers-ai-bot receiver. `server.js` serves `GET /healthz` and `POST /`. A signed event of an enabled repo gets 202 and is queued in memory, so a crash loses it. A bad signature gets 401, a body over 25 MiB 413, bad JSON or a missing event or delivery header 400, and a request during shutdown or while 8 bodies are already being read 503. A request must arrive in full within 30 seconds. Jobs run one at a time. `main.js` drains the queue on SIGTERM or SIGINT for up to `SHUTDOWN_MS`, so the platform's stop grace period must be longer than `SHUTDOWN_MS`. `docker stop` waits 10 seconds by default.
+- `automation/job/shim.js` `readConfig` reads the settings: `WEBHOOK_SECRET` (required), `APP_ID` and `APP_PRIVATE_KEY` or `APP_PRIVATE_KEY_FILE` (required unless `DRY_RUN`), `PORT` (3000), `AUTOMATION_REPOS` (comma-separated `owner/name`, empty by default, so no repo runs), `COALESCE_MS` (5000), `PROJECT` (`true`), `REVIEW_TEAM` and `REVIEW_OWNERS` (empty), `DRY_RUN` (`1` or `true`, in any case, logs the planned steps and calls no API. `0`, `false` or empty turns it off, and any other value fails) and `SHUTDOWN_MS` (25000). Each job gets its own `RUNNER_TEMP` folder and `PR_DATA_CACHE=1`, and the receiver puts back the environment and `process.exitCode` after it. The template check and the shared-files check read the fayers-ai/.github files under `SHARED_ROOT`.
+- `automation/job/token.js` mints the App's installation tokens and keeps each until 5 minutes before it expires. A job gets a token for the event repo alone, and an owner-wide token only for a dependency check that searches the other repos.
+- `automation/bot/Dockerfile` builds the image from the repo root, on a Node base image pinned by digest. It holds a yq release and the files of a fixed fayers-ai/.github commit in `/shared`, which `SHARED_ROOT` names. Only `main.js` loads `automation/bot/node_modules`, so the tests need no install.

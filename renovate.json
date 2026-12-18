@@ -8,6 +8,10 @@
     {
       "matchFileNames": ["**"],
       "enabled": true
+    },
+    {
+      "matchDepNames": ["https://github.com/fayers-ai/.github"],
+      "automerge": false
     }
   ],
   "customManagers": [
@@ -15,6 +19,14 @@
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/renovate-config\\.yml$/"],
       "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+\\w+: (?<currentValue>\\S+)"]
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^automation/bot/Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\nARG \\w+=(?<currentValue>\\S+)\\nARG \\w+=(?<currentDigest>[0-9a-f]{64})",
+        "# renovate: datasource=(?<datasource>git-refs) depName=(?<depName>\\S+) currentValue=(?<currentValue>\\S+)\\nARG \\w+=(?<currentDigest>\\S+)"
+      ]
     },
     {
       "customType": "regex",
