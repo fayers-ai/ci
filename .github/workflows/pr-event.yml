@@ -21,7 +21,7 @@ jobs:
       APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
   record:
-    if: ${{ github.event.action != 'closed' && !((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.sender.type == 'Bot' && contains(fromJSON('["blocked", "blocked:checks", "blocked:changes-requested", "blocked:dependencies", "blocked:threads", "pending:approval", "approved:agent", "pending:merge-queue"]'), github.event.label.name)) }}
+    if: ${{ vars.BOT_AUTOMATION != 'true' && github.event.action != 'closed' && !((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.sender.type == 'Bot' && contains(fromJSON('["blocked", "blocked:checks", "blocked:changes-requested", "blocked:dependencies", "blocked:threads", "pending:approval", "approved:agent", "pending:merge-queue"]'), github.event.label.name)) }}
     runs-on: ubuntu-latest
     concurrency:
       group: pr-${{ github.repository }}-${{ github.event.pull_request.number }}

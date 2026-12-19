@@ -432,3 +432,13 @@ test('issue-scoring.yml reads repos.json from the ci repo and sets its outputs o
   assert.ok(run.includes('set -euo pipefail'));
   assert.ok(run.indexOf('args="$(jq') < run.indexOf('echo "args<<EOF"'));
 });
+
+test('the event-driven Actions automation stands down for the fayers-ai-bot receiver when BOT_AUTOMATION is true, except schedule', () => {
+  const gate = "vars.BOT_AUTOMATION != 'true'";
+  const automation = read('.github', 'workflows', 'pr-automation.yml');
+  assert.match(automation, new RegExp(`\\n  fork-pr:\\n    if: ${gate.replace(/[.']/g, '\\$&')} && `));
+  assert.ok(automation.includes(`if: "!cancelled() && (github.event_name == 'schedule' || ${gate}) && `));
+  assert.match(automation, /\n  rerun-unstarted:\n    if: github\.event_name == 'workflow_run'/);
+  assert.ok(read('.github', 'workflows', 'pr-event.yml').includes(`  record:\n    if: \${{ ${gate} && `));
+  assert.ok(read('.github', 'workflows', 'blocked.yml').includes(`  unblocked:\n    if: ${gate}\n`));
+});
