@@ -12,6 +12,8 @@ const isAction = (args, ...actions) => actions.includes(ACTION(args));
 const onPr = (args, ...actions) => isEvent(args, 'pull_request') && (actions.length === 0 || isAction(args, ...actions));
 const onPrComment = (args) => isEvent(args, 'issue_comment') && Boolean(args.payload.issue?.pull_request);
 const workflowName = ({ payload }) => payload.workflow_run?.name;
+/** A review thread resolved or unresolved, or a reply in one, which only the receiver gets. */
+const onThread = (args) => isEvent(args, 'pull_request_review_thread', 'pull_request_review_comment');
 const onReviewWorkflow = (args) => isEvent(args, 'workflow_run') && REVIEW_WORKFLOWS.includes(workflowName(args));
 const hasToken = ({ inputs }) => inputs.automationToken !== '';
 const withToken = (when) => (args) => hasToken(args) && when(args);
@@ -29,11 +31,13 @@ const gateWhen = (args) =>
   onPr(args, 'opened', 'reopened', 'synchronize', 'ready_for_review', 'converted_to_draft', 'edited', 'reconcile', 'labeled', 'unlabeled', 'review_requested', 'review_request_removed', 'auto_merge_enabled') ||
   onPrComment(args) ||
   isEvent(args, 'pull_request_review') ||
+  onThread(args) ||
   onReviewWorkflow(args);
 
 const labelBlockedWhen = (args) =>
   (onPr(args) && !isAction(args, 'closed') && !(isAction(args, 'reconcile') && args.payload.action !== 'completed')) ||
   isEvent(args, 'pull_request_review') ||
+  onThread(args) ||
   (isEvent(args, 'workflow_run') && isAction(args, 'completed'));
 
 const labelConflictsWhen = (args) =>
@@ -49,7 +53,7 @@ const holdAutoMergeWhen = (args) =>
 const projectWhen = (args) =>
   args.inputs.project === 'true' &&
   !args.payload.repository?.private &&
-  (isEvent(args, 'schedule', 'issues', 'pull_request', 'pull_request_review') || onPrComment(args) || onReviewWorkflow(args));
+  (isEvent(args, 'schedule', 'issues', 'pull_request', 'pull_request_review') || onThread(args) || onPrComment(args) || onReviewWorkflow(args));
 
 const dependenciesWhen = (args) =>
   isEvent(args, 'push', 'pull_request') ||

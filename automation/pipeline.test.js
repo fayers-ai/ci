@@ -224,3 +224,8 @@ test('run fails a step that sets the exit code through core.setFailed', async ()
     process.exitCode = exitCode;
   }
 });
+
+test('plan rechecks the review gate, blocked labels and project status of the PR on a thread event only the receiver gets', () => {
+  const steps = ['Codeowner review gate', 'Label blocked PR', 'Remove a blocked PR from the merge queue', 'Sync project status'];
+  for (const [event, action] of [['pull_request_review_thread', 'resolved'], ['pull_request_review_thread', 'unresolved'], ['pull_request_review_comment', 'created']]) assert.deepEqual(plan(planArgs(event, action)), steps, `${event} ${action}`);
+});
