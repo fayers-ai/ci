@@ -20,7 +20,21 @@ async function statusTierLabels({ github, context, core, pr, names, target }, ti
   return effective === AGENT && !(await localReviewed({ github, context, pr, kept: true })) ? asHuman(result) : result;
 }
 
-/** The tier labels on the PR, from a trusted `review-tier` status when the PR has one, else from its labels. review:agent counts as review:maintainers unless the repo owner added it last, `ownerApprovedAfter` holds for when it was added, or Copilot approved the owner's PR, and automation then adds review:maintainers. In those cases it counts as review:human while the head has no local-review success. A Copilot-approved owner PR without a tier label gets review:agent, and one with review:human moves to review:agent. */
+/** Removes from the PR, and then from `names`, a review:human that automation added, when a person added another tier label. While the removal fails, the label still counts. */
+async function dropBotHuman({ github, core, target, names }) {
+  if (!names.includes(HUMAN) || !names.some((name) => name !== HUMAN && Object.hasOwn(TIERS, name))) return;
+  if (!(await labelledByBot(github, target, HUMAN))) return;
+  if (await removeLabel(github, core, target, HUMAN)) names.splice(names.indexOf(HUMAN), 1);
+}
+
+/** Labels a PR with no tier label review:agent when it is the owner's and Copilot approved it, else review:human. */
+async function untiered({ github, context, core, pr, names, target }) {
+  const label = (await copilotApprovedOwnerPr({ github, context, pr })) ? TIERS[AGENT].label : TIERS[HUMAN].label;
+  await syncLabel({ github, core, target, names, label, active: true });
+  return [...names, label.name];
+}
+
+/** The tier labels on the PR, from a trusted `review-tier` status when the PR has one, else from its labels. review:agent counts as review:maintainers unless the repo owner added it last, `ownerApprovedAfter` holds for when it was added, or Copilot approved the owner's PR, and automation then adds review:maintainers. In those cases it counts as review:human while the head has no local-review success. A PR without a tier label gets review:human, or review:agent when it is the owner's and Copilot approved it, and one with review:human moves to review:agent. A review:human that automation added gives way to a tier label a person adds. */
 async function ownerTierLabels({ github, context, core, pr, ownerApprovedAfter }) {
   const names = (pr.labels ?? []).map(({ name }) => name);
   const target = { ...context.repo, issue_number: pr.number };
@@ -29,13 +43,10 @@ async function ownerTierLabels({ github, context, core, pr, ownerApprovedAfter }
   if (tier) return statusTierLabels({ github, context, core, pr, names, target }, tier);
   const adr = await adrTierLabels({ github, context, core, pr, names });
   if (adr) return adr;
+  await dropBotHuman({ github, core, target, names });
   const demoted = await demoteHumanTier({ github, context, core, pr, names, target });
   if (demoted) return demoted;
-  if (!names.some((name) => Object.hasOwn(TIERS, name))) {
-    if (!(await copilotApprovedOwnerPr({ github, context, pr }))) return names;
-    await syncLabel({ github, core, target, names, label: agent, active: true });
-    return [...names, agent.name];
-  }
+  if (!names.some((name) => Object.hasOwn(TIERS, name))) return untiered({ github, context, core, pr, names, target });
   if (!names.includes(agent.name)) return names;
   const events = await github.paginate(github.rest.issues.listEvents, { ...context.repo, issue_number: pr.number, per_page: 100 });
   const labeled = events.findLast((event) => event.event === 'labeled' && event.label.name === agent.name);
