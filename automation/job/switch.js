@@ -23,12 +23,13 @@ const createSwitch = ({ read, now = Date.now, ttlMs = TTL_MS }) => {
   };
 };
 
-/** Reads the repo's BOT_AUTOMATION variable with the client `clientFor` gives for it. A missing variable is false. */
+/** Reads the repo's BOT_AUTOMATION variable with the client `clientFor` gives for it, true when the workflows read it as true. A missing variable is false. */
 const readVariable = (clientFor) => async (fullName) => {
   const [owner, repo] = fullName.split('/');
   try {
     const { data } = await (await clientFor(fullName)).rest.actions.getRepoVariable({ owner, repo, name: VARIABLE });
-    return data.value.trim().toLowerCase() === 'true';
+    // As the workflows' `vars.BOT_AUTOMATION != 'true'`: GitHub compares strings ignoring case, and trims nothing.
+    return data.value.toLowerCase() === 'true';
   } catch (error) {
     if (error.status === 404) return false;
     throw error;

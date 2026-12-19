@@ -38,7 +38,8 @@ test('readVariable is true only for a true BOT_AUTOMATION variable, and false wh
       },
     },
   });
-  assert.equal(await readVariable(client(' True '))('o/r'), true);
+  assert.equal(await readVariable(client('True'))('o/r'), true);
+  assert.equal(await readVariable(client(' true '))('o/r'), false);
   assert.equal(await readVariable(client('false'))('o/r'), false);
   assert.equal(await readVariable(client(Object.assign(new Error('Not Found'), { status: 404 })))('o/r'), false);
   await assert.rejects(readVariable(client(Object.assign(new Error('Forbidden'), { status: 403 })))('o/r'), /Forbidden/);
