@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { WEBHOOK_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
 const { PR_EVENT_PATH } = require('../.github/actions/pr-event/pr-event.js');
 
 const verifySignature = (secret, rawBody, header) => {
@@ -29,8 +29,12 @@ const reconciles = (run) => run?.name === RECONCILE_WORKFLOW && run.path !== PR_
 /** Whether a push is to the default branch, which is the only push project-automation.yml runs on. */
 const toDefaultBranch = (payload) => !payload.deleted && payload.ref === `refs/heads/${payload.repository?.default_branch}`;
 
+/** Copilot posts its review and then writes its overview into the body, which can reach the App only as an edit. */
+const copilotReviewEdit = (event, payload) => event === 'pull_request_review' && payload.action === 'edited' && payload.review?.user?.login === COPILOT_REVIEWER;
+
 const skipped = (event, payload) => {
   if (event === 'push') return !toDefaultBranch(payload);
+  if (copilotReviewEdit(event, payload)) return false;
   if (!Object.hasOwn(WEBHOOK_ACTIONS, event) || !WEBHOOK_ACTIONS[event].includes(payload.action)) return true;
   if (event === 'issue_comment') return !payload.issue?.pull_request || payload.sender?.login === BOT_LOGIN;
   if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);

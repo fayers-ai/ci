@@ -150,3 +150,9 @@ test('toPipelineArgs takes only a push to the default branch, keyed by repo', ()
   assert.equal(push('refs/tags/v1'), undefined);
   assert.equal(queueKey('push', { ref: 'refs/heads/main', repository }), 'o/r#push');
 });
+
+test('toPipelineArgs takes an edit of a Copilot review, which may be the only delivery of it, and no other review edit', () => {
+  const review = (login) => toPipelineArgs('pull_request_review', { action: 'edited', review: { user: { login } }, pull_request: { number: 9 } });
+  assert.equal(review('copilot-pull-request-reviewer[bot]').inputs.eventAction, 'edited');
+  assert.equal(review('alexfayers'), undefined);
+});
