@@ -325,7 +325,7 @@
                   },
                   {
                     "context": "pr-template-check",
-                    "integration_id": 15368
+                    "integration_id": 6287506
                   },
                   {
                     "context": "test",
@@ -409,7 +409,7 @@
                   },
                   {
                     "context": "pr-template-check",
-                    "integration_id": 15368
+                    "integration_id": 6287506
                   },
                   {
                     "context": "test",
@@ -474,7 +474,7 @@
                   },
                   {
                     "context": "pr-template-check",
-                    "integration_id": 15368
+                    "integration_id": 6287506
                   },
                   {
                     "context": "test",
