@@ -790,6 +790,12 @@ test('a review:human that automation added gives way to a tier label a person ad
   const kept = tiered({ labels: ['review:human', 'review:agent'], labelEvents: [['review:human', 'friend', BEFORE], ['review:agent', OWNER, AFTER]] });
   await gate(kept);
   assert.deepEqual(kept.calls.map(([, , state]) => state), ['pending']);
+  const failed = tiered({ labels: ['review:human', 'review:agent'], labelEvents: [['review:human', 'fayers-ai-bot[bot]', BEFORE], ['review:agent', OWNER, AFTER]] });
+  failed.github.rest.issues.removeLabel = async () => {
+    throw Object.assign(new Error('Server Error'), { status: 500 });
+  };
+  await gate(failed);
+  assert.deepEqual(failed.calls.map(([, , state]) => state), ['pending']);
 });
 
 test('review:human counts only the owner approval, and a Copilot approval moves the owner PR to review:agent', async () => {

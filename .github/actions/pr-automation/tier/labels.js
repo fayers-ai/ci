@@ -20,12 +20,11 @@ async function statusTierLabels({ github, context, core, pr, names, target }, ti
   return effective === AGENT && !(await localReviewed({ github, context, pr, kept: true })) ? asHuman(result) : result;
 }
 
-/** Removes from `names` and the PR a review:human that automation added, when a person added another tier label. */
+/** Removes from the PR, and then from `names`, a review:human that automation added, when a person added another tier label. While the removal fails, the label still counts. */
 async function dropBotHuman({ github, core, target, names }) {
   if (!names.includes(HUMAN) || !names.some((name) => name !== HUMAN && Object.hasOwn(TIERS, name))) return;
   if (!(await labelledByBot(github, target, HUMAN))) return;
-  await removeLabel(github, core, target, HUMAN);
-  names.splice(names.indexOf(HUMAN), 1);
+  if (await removeLabel(github, core, target, HUMAN)) names.splice(names.indexOf(HUMAN), 1);
 }
 
 /** Labels a PR with no tier label review:agent when it is the owner's and Copilot approved it, else review:human. */
