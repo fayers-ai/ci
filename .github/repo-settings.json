@@ -283,7 +283,35 @@
     }
   },
   "repos": {
-    "ci": {},
+    "ci": {
+      "rulesets": {
+        "main": {
+          "rules": [
+            {
+              "type": "required_status_checks",
+              "parameters": {
+                "required_status_checks": [
+                  {
+                    "context": "codeowner-review"
+                  },
+                  {
+                    "context": "pr-template-check",
+                    "integration_id": 6287506
+                  },
+                  {
+                    "context": "test",
+                    "integration_id": 15368
+                  },
+                  {
+                    "context": "unblocked"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
     "core": {
       "rulesets": {
         "main": {

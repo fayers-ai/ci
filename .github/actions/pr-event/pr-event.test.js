@@ -189,7 +189,7 @@ test('the PR event workflow records a fork run with no secrets and runs a same-r
   assert.match(jobIf[0], /^\n {4}if: github\.event\.action == 'closed' && github\.event\.pull_request\.merged && github\.event\.pull_request\.base\.ref == 'main' && github\.event\.pull_request\.head\.ref == 'release-please--branches--main'$/);
   assert.ok(workflow.includes('    uses: ./.github/workflows/release-please.yml\n'));
   jobIf.shift();
-  assert.match(jobIf[0], /^\n {4}if: \$\{\{ github\.event\.action != 'closed' && !\(\(github\.event\.action == 'labeled' \|\| github\.event\.action == 'unlabeled'\) && github\.event\.sender\.type == 'Bot' && contains\(/);
+  assert.match(jobIf[0], /^\n {4}if: \$\{\{ vars\.BOT_AUTOMATION != 'true' && github\.event\.action != 'closed' && !\(\(github\.event\.action == 'labeled' \|\| github\.event\.action == 'unlabeled'\) && github\.event\.sender\.type == 'Bot' && contains\(/);
   assert.ok(!jobIf[0].includes('blocked:conflicts') && !jobIf[0].includes('review:'), 'the tier and conflicts label events stay');
   const steps = workflow.split('\n      - ').slice(1);
   const same = 'github.event.pull_request.head.repo.full_name == github.repository';
