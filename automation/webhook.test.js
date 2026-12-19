@@ -133,3 +133,20 @@ test('coalesceToken keeps merge groups of one PR apart', () => {
   const group = (sha) => coalesceToken('merge_group', { action: 'checks_requested', merge_group: { head_sha: sha } });
   assert.notEqual(group('a'), group('b'));
 });
+
+test('toPipelineArgs drops comments on plain issues and the comments of the bot itself', () => {
+  const comment = (issue, login) => toPipelineArgs('issue_comment', { action: 'created', issue, sender: { login, type: 'Bot' } });
+  assert.equal(comment({ number: 2 }, 'someone'), undefined);
+  assert.equal(comment({ number: 2, pull_request: {} }, 'fayers-ai-bot[bot]'), undefined);
+  assert.equal(comment({ number: 2, pull_request: {} }, 'fayers-ai-ci[bot]').inputs.prNumber, '2');
+});
+
+test('toPipelineArgs takes only a push to the default branch, keyed by repo', () => {
+  const repository = { full_name: 'o/r', default_branch: 'main' };
+  const push = (ref, deleted = false) => toPipelineArgs('push', { ref, deleted, repository });
+  assert.deepEqual(push('refs/heads/main').inputs, { eventName: 'push', eventAction: '', prNumber: '' });
+  assert.equal(push('refs/heads/feat'), undefined);
+  assert.equal(push('refs/heads/main', true), undefined);
+  assert.equal(push('refs/tags/v1'), undefined);
+  assert.equal(queueKey('push', { ref: 'refs/heads/main', repository }), 'o/r#push');
+});

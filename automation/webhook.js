@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
 const { PR_EVENT_PATH } = require('../.github/actions/pr-event/pr-event.js');
 
 const verifySignature = (secret, rawBody, header) => {
@@ -21,9 +21,18 @@ const mergeGroupNumber = (payload) => payload.merge_group?.head_ref?.match(/\/pr
 /** Whether a workflow run is one the automate job relays: a completed CI run of a pull_request that was not cancelled. */
 const reconciles = (run) => run?.name === RECONCILE_WORKFLOW && run.path !== PR_EVENT_PATH && run.event === 'pull_request' && run.conclusion !== 'cancelled';
 
-/** The events the workflows filter out before the pipeline: see WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. */
+/**
+ * The events the workflows filter out before the pipeline: see WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, DISPATCH_ACTIONS,
+ * FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. A comment on an issue that is not a PR, which the automate job
+ * skips, and a comment from the bot itself are dropped too, and a push counts only on the default branch.
+ */
+/** Whether a push is to the default branch, which is the only push project-automation.yml runs on. */
+const toDefaultBranch = (payload) => !payload.deleted && payload.ref === `refs/heads/${payload.repository?.default_branch}`;
+
 const skipped = (event, payload) => {
+  if (event === 'push') return !toDefaultBranch(payload);
   if (!Object.hasOwn(WEBHOOK_ACTIONS, event) || !WEBHOOK_ACTIONS[event].includes(payload.action)) return true;
+  if (event === 'issue_comment') return !payload.issue?.pull_request || payload.sender?.login === BOT_LOGIN;
   if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
   if (event === 'workflow_run') return !reconciles(payload.workflow_run);
   if (event === 'repository_dispatch') return !DISPATCH_ACTIONS.includes(payload.action);
@@ -49,6 +58,7 @@ const queueKey = (event, payload) => {
   const sha = (payload.check_run ?? payload.workflow_run ?? payload.merge_group)?.head_sha;
   if (sha) return `${repo}#sha-${sha}`;
   if (event === 'repository_dispatch') return `${repo}#dispatch-${payload.action}`;
+  if (event === 'push') return `${repo}#push`;
   return `${repo}#issue-${payload.issue?.number ?? ''}`;
 };
 
