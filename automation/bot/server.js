@@ -60,19 +60,18 @@ const dryRunInputs = (inputs, config) => ({ ...inputs, githubToken: 'dry-run', a
 /**
  * The webhook receiver. A signed event of an enabled repo is answered 202 and queued in memory by PR,
  * coalesced with a waiting event of the same kind, then run through `runJob` one job at a time.
- * In dry run it logs the planned steps in place of `runJob`.
+ * In dry run, or for a repo `isLive` says has not cut over, it logs the planned steps in place of `runJob`.
  */
-const createReceiver = ({ config, runJob, log = console.log, maxBytes = MAX_BYTES, maxReading = MAX_READING, setTimer }) => {
+const createReceiver = ({ config, runJob, isLive = async () => true, log = console.log, maxBytes = MAX_BYTES, maxReading = MAX_READING, setTimer }) => {
   const queue = createQueue({ delayMs: config.coalesceMs, setTimer });
   const lane = createQueue();
   const enabled = new Set(config.repos);
   const read = createBodyReader(maxBytes, maxReading);
   let draining = false;
 
-  const execute = (job, key, token) => {
-    if (!config.dryRun) return lane.add('all', () => runJob(job));
+  const execute = async (job, key, token) => {
+    if (!config.dryRun && (await isLive(job.payload.repository.full_name))) return lane.add('all', () => runJob(job));
     log(`dry run ${job.deliveryId} ${key} ${token}: ${plan({ ...job, inputs: dryRunInputs(job.inputs, config) }).join(', ')}`);
-    return Promise.resolve();
   };
 
   const accept = ({ eventName, deliveryId, payload }) => {

@@ -2,6 +2,7 @@ const pipeline = require('../pipeline.js');
 const { createReceiver } = require('./server.js');
 const { readConfig, withJobEnv, jobArgs, jobTokens, relayJob } = require('../job/shim.js');
 const { createTokenSource } = require('../job/token.js');
+const { createSwitch, readVariable } = require('../job/switch.js');
 
 const log = (line) => console.log(line);
 
@@ -23,7 +24,8 @@ const main = async () => {
     });
   };
 
-  const receiver = createReceiver({ config, runJob, log });
+  const isLive = config.dryRun ? async () => false : createSwitch({ read: readVariable(async (fullName) => getOctokit(await tokenSource.forRepo(fullName))) });
+  const receiver = createReceiver({ config, runJob, isLive, log });
   receiver.server.listen(config.port, () => log(`listening on ${config.port}${config.dryRun ? ' (dry run)' : ''}, repos: ${config.repos.join(', ') || 'none'}`));
 
   const stop = async (signal) => {
