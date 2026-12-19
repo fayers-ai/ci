@@ -1,3 +1,4 @@
+const { BOT_LOGIN } = require('../../scripts/constants.js');
 const { findPr, listOpen, PR_FIELDS, writerReviews, changesRequested, hasOwnerApproval } = require('./sync-project-status.js');
 const { isBlockedLabel, syncUnblocked, REASON_PREFIX } = require('../blocked/blocked.js');
 const { dequeue } = require('./merge-group.js');
@@ -14,7 +15,8 @@ const AGENT_APPROVED_LABEL = { name: 'approved:agent', color: '0e8a16', descript
 /** True while a review thread blocks the PR: an owner approval at the review:human tier lets it merge with threads open. */
 const threadsBlock = async (github, repo, pr) => hasUnresolvedThreads(pr) && !(await hasOwnerApproval(github, repo, pr.headRefOid));
 
-const BOT_LOGIN = 'github-actions[bot]';
+// Automation labels with the Actions token, or with the fayers-ai-bot App's after a repo cuts over to the receiver.
+const AUTOMATION_LOGINS = ['github-actions[bot]', BOT_LOGIN];
 
 const RENOVATE_LOGIN = /^(app\/)?renovate(\[bot\])?$/;
 
@@ -74,7 +76,7 @@ async function labelledByBot(github, target, name, eventsCache = new Map()) {
   const key = `${target.owner}/${target.repo}#${target.issue_number}`;
   if (!eventsCache.has(key)) eventsCache.set(key, github.paginate(github.rest.issues.listEvents, { ...target, per_page: 100 }));
   const events = await eventsCache.get(key);
-  return events.findLast(({ event, label }) => event === 'labeled' && label.name === name)?.actor.login === BOT_LOGIN;
+  return AUTOMATION_LOGINS.includes(events.findLast(({ event, label }) => event === 'labeled' && label.name === name)?.actor.login);
 }
 
 async function syncLabel({ github, removeClient = github, core, target, names, label, active, eventsCache }) {

@@ -297,3 +297,10 @@ test('scheduled sweep repairs the threads label and warns when one PR fails', as
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /#3/);
 });
+
+test('labelledByBot counts a label the fayers-ai-bot App added as automation, as one GitHub Actions added', async () => {
+  const { labelledByBot } = require('./label-pr.js');
+  const github = (login) => ({ rest: { issues: { listEvents: 'listEvents' } }, paginate: async () => [{ event: 'labeled', label: { name: 'ci' }, actor: { login } }] });
+  const target = { owner: 'o', repo: 'r', issue_number: 1 };
+  for (const [login, expected] of [['github-actions[bot]', true], ['fayers-ai-bot[bot]', true], ['alexfayers', false], ['fayers-ai-ci[bot]', false]]) assert.equal(await labelledByBot(github(login), target, 'ci'), expected, login);
+});
