@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { readConfig, withJobEnv, jobArgs, jobTokens } = require('./shim.js');
+const { readConfig, applyProcessEnv, withJobEnv, jobArgs, jobTokens } = require('./shim.js');
 const { labelConflicts } = require('../../.github/actions/pr-automation/label-conflicts.js');
 
 test('readConfig reads the settings with their defaults and fails on a missing required one', () => {
@@ -19,6 +19,7 @@ test('readConfig reads the settings with their defaults and fails on a missing r
     reviewOwners: '',
     dryRun: false,
     shutdownMs: 25000,
+    jobs: 4,
   });
   assert.equal(Object.isFrozen(config), true);
   assert.deepEqual(readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: 'True' }).repos, []);
@@ -29,38 +30,40 @@ test('readConfig reads the settings with their defaults and fails on a missing r
   assert.throws(() => readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', PORT: 'x' }), /PORT/);
 });
 
-test('withJobEnv gives each job its own temp folder and review settings, then restores the process state', async () => {
+test('withJobEnv gives each job its own temp folder, even when jobs overlap, and removes it after', async () => {
+  const { runnerTemp } = require('../../.github/actions/job-scope/job-scope.js');
   const before = { ...process.env };
-  const exitCode = process.exitCode;
-  const folders = [];
-  const job = (fail) =>
-    withJobEnv({ reviewTeam: 'team', reviewOwners: '' }, async () => {
-      folders.push(process.env.RUNNER_TEMP);
-      fs.writeFileSync(`${process.env.RUNNER_TEMP}/pr-event.json`, '{}');
-      assert.equal(process.env.PR_DATA_CACHE, '1');
-      assert.equal(process.env.REVIEW_TEAM, 'team');
-      assert.equal(process.env.REVIEW_OWNERS, '');
-      process.exitCode = 1;
+  const job = (fail, ms) =>
+    withJobEnv(async () => {
+      const folder = runnerTemp();
+      fs.writeFileSync(`${folder}/pr-event.json`, '{}');
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      assert.equal(runnerTemp(), folder);
       if (fail) throw new Error('boom');
-      return 'done';
+      return folder;
     });
-  assert.equal(await job(false), 'done');
-  await assert.rejects(job(true), /boom/);
-  assert.notEqual(folders[0], folders[1]);
-  assert.equal(folders.some((folder) => fs.existsSync(folder)), false);
+  const [first, second] = await Promise.allSettled([job(false, 20), job(true, 5)]);
+  assert.equal(second.reason.message, 'boom');
+  assert.equal(fs.existsSync(first.value), false);
   assert.deepEqual({ ...process.env }, before);
-  assert.equal(process.exitCode, exitCode);
+});
+
+test('applyProcessEnv sets the settings every job shares', () => {
+  const env = {};
+  applyProcessEnv({ reviewTeam: 'team', reviewOwners: '' }, env);
+  assert.deepEqual(env, { PR_DATA_CACHE: '1', REVIEW_TEAM: 'team', REVIEW_OWNERS: '' });
 });
 
 test('jobArgs builds the github-script arguments of one delivery', async () => {
   const payload = { action: 'opened', repository: { full_name: 'o/r', default_branch: 'main' }, pull_request: { number: 7 } };
   const args = jobArgs({ deliveryId: 'd-1', eventName: 'pull_request', payload, inputs: { eventName: 'pull_request', eventAction: 'opened', prNumber: '7' } }, { tokens: { githubToken: 'tok', automationToken: 'tok', dependenciesToken: '' }, config: { project: 'true' }, getOctokit: () => ({}), log: () => {} });
   assert.deepEqual({ ...args.context }, { eventName: 'pull_request', payload, runId: 'd-1', ref: 'refs/heads/main', repo: { owner: 'o', repo: 'r' }, issue: { owner: 'o', repo: 'r', number: 7 } });
+  assert.equal(typeof args.exit.get, 'function');
   assert.deepEqual(args.inputs, { eventName: 'pull_request', eventAction: 'opened', prNumber: '7', githubToken: 'tok', automationToken: 'tok', dependenciesToken: '', project: 'true', closedPrs: '' });
   const exitCode = process.exitCode;
   args.core.setFailed('bad');
-  assert.equal(process.exitCode, 1);
-  process.exitCode = exitCode;
+  assert.equal(args.exit.get(), 1);
+  assert.equal(process.exitCode, exitCode);
   const script = 'process.stdin.pipe(process.stdout)';
   assert.deepEqual(await args.exec.getExecOutput(process.execPath, ['-e', script], { input: 'a: 1', silent: true }), { exitCode: 0, stdout: 'a: 1', stderr: '' });
   await assert.rejects(args.exec.getExecOutput(process.execPath, ['-e', 'process.exit(3)']));
@@ -105,13 +108,13 @@ test('relayJob turns a CI run into the live reconcile event of its PR and skips 
     },
   });
   const job = { eventName: 'workflow_run', payload: { action: 'completed', workflow_run: { ...run, head_repository: repository }, repository }, inputs: { eventName: 'pull_request', eventAction: 'reconcile', prNumber: '' } };
-  await withJobEnv({ reviewTeam: '', reviewOwners: '' }, async () => {
+  await withJobEnv(async () => {
     assert.deepEqual(await relayJob(job, { github: github([pr]), log: () => {} }), { eventName: 'pull_request', eventAction: 'reconcile', prNumber: '9' });
-    const saved = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/pr-event.json`, 'utf8'));
+    const saved = JSON.parse(fs.readFileSync(`${require('../../.github/actions/job-scope/job-scope.js').runnerTemp()}/pr-event.json`, 'utf8'));
     assert.equal(saved.payload.action, 'reconcile');
     assert.equal(saved.payload.pull_request.number, 9);
   });
-  await withJobEnv({ reviewTeam: '', reviewOwners: '' }, async () => {
+  await withJobEnv(async () => {
     assert.equal(await relayJob(job, { github: github([]), log: () => {} }), undefined);
   });
   const other = { eventName: 'issues', payload: {}, inputs: { prNumber: '' } };

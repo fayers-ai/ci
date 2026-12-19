@@ -55,22 +55,50 @@ const parseEvent = (req, raw, secret) => {
   }
 };
 
+/** Runs at most `max` jobs at once, in arrival order. `drain` waits for every job started or waiting. */
+const createLimit = (max) => {
+  const waiting = [];
+  const running = new Set();
+  const next = () => {
+    while (running.size < max && waiting.length) {
+      const { fn, resolve, reject } = waiting.shift();
+      const job = Promise.resolve()
+        .then(fn)
+        .then(resolve, reject)
+        .finally(() => {
+          running.delete(job);
+          next();
+        });
+      running.add(job);
+    }
+  };
+  const limit = (fn) =>
+    new Promise((resolve, reject) => {
+      waiting.push({ fn, resolve, reject });
+      next();
+    });
+  limit.drain = async () => {
+    while (running.size || waiting.length) await Promise.all(running);
+  };
+  return limit;
+};
+
 const dryRunInputs = (inputs, config) => ({ ...inputs, githubToken: 'dry-run', automationToken: 'dry-run', dependenciesToken: '', project: config.project, closedPrs: '' });
 
 /**
  * The webhook receiver. A signed event of an enabled repo is answered 202 and queued in memory by PR,
- * coalesced with a waiting event of the same kind, then run through `runJob` one job at a time.
+ * coalesced with a waiting event of the same kind, then run through `runJob`, in order per queue key and at most `config.jobs` at once.
  * In dry run, or for a repo `isLive` says has not cut over, it logs the planned steps in place of `runJob`.
  */
 const createReceiver = ({ config, runJob, isLive = async () => true, log = console.log, maxBytes = MAX_BYTES, maxReading = MAX_READING, setTimer }) => {
   const queue = createQueue({ delayMs: config.coalesceMs, setTimer });
-  const lane = createQueue();
+  const limit = createLimit(config.jobs ?? 1);
   const enabled = new Set(config.repos);
   const read = createBodyReader(maxBytes, maxReading);
   let draining = false;
 
   const execute = async (job, key, token) => {
-    if (!config.dryRun && (await isLive(job.payload.repository.full_name))) return lane.add('all', () => runJob(job));
+    if (!config.dryRun && (await isLive(job.payload.repository.full_name))) return limit(() => runJob(job));
     log(`dry run ${job.deliveryId} ${key} ${token}: ${plan({ ...job, inputs: dryRunInputs(job.inputs, config) }).join(', ')}`);
   };
 
@@ -115,7 +143,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
       server.closeIdleConnections();
       await closed;
       await queue.drain();
-      await lane.drain();
+      await limit.drain();
     },
   };
 };

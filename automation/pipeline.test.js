@@ -229,3 +229,13 @@ test('plan rechecks the review gate, blocked labels and project status of the PR
   const steps = ['Codeowner review gate', 'Label blocked PR', 'Remove a blocked PR from the merge queue', 'Sync project status'];
   for (const [event, action] of [['pull_request_review_thread', 'resolved'], ['pull_request_review_thread', 'unresolved'], ['pull_request_review_comment', 'created']]) assert.deepEqual(plan(planArgs(event, action)), steps, `${event} ${action}`);
 });
+
+test('run tracks a step failure on the job exit it is given, not on process.exitCode', async () => {
+  let code;
+  const exit = { get: () => code, set: (value) => (code = value) };
+  const core = { startGroup: () => {}, endGroup: () => {}, error: () => {} };
+  const steps = [{ name: 'fails', client: 'github', when: () => true, run: () => exit.set(1) }];
+  const before = process.exitCode;
+  await assert.rejects(run({ context: { eventName: 'push', payload: {} }, core, inputs: { githubToken: 't', automationToken: '' }, getOctokit: () => ({ hook: { wrap: () => {} } }), steps, apply: (c) => c, exit }), /fails failed/);
+  assert.equal(process.exitCode, before);
+});
