@@ -404,8 +404,7 @@
               "parameters": {
                 "required_status_checks": [
                   {
-                    "context": "codeowner-review",
-                    "integration_id": 15368
+                    "context": "codeowner-review"
                   },
                   {
                     "context": "pr-template-check",
@@ -469,8 +468,7 @@
               "parameters": {
                 "required_status_checks": [
                   {
-                    "context": "codeowner-review",
-                    "integration_id": 15368
+                    "context": "codeowner-review"
                   },
                   {
                     "context": "pr-template-check",
