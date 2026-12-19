@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { usesDependenciesToken } = require('../pipeline.js');
+const prEvent = require('../../.github/actions/pr-event/pr-event.js');
 
 const JOB_ENV = ['RUNNER_TEMP', 'PR_DATA_CACHE', 'REVIEW_TEAM', 'REVIEW_OWNERS'];
 
@@ -101,7 +102,7 @@ const jobTokens = async (tokens, { payload, inputs }) => {
 const jobArgs = ({ deliveryId, eventName, payload, inputs }, { tokens, config, getOctokit, log }) => {
   const [owner, repo] = payload.repository.full_name.split('/');
   return {
-    context: { eventName, payload, runId: deliveryId, ref: `refs/heads/${payload.repository.default_branch}`, repo: { owner, repo }, issue: { owner, repo, number: (payload.issue ?? payload.pull_request)?.number } },
+    context: { eventName, payload, runId: deliveryId, ref: `refs/heads/${payload.repository.default_branch}`, repo: { owner, repo }, issue: { owner, repo, number: (payload.issue ?? payload.pull_request)?.number ?? (Number(inputs.prNumber) || undefined) } },
     core: createCore(log),
     exec: { getExecOutput },
     getOctokit,
@@ -109,4 +110,19 @@ const jobArgs = ({ deliveryId, eventName, payload, inputs }, { tokens, config, g
   };
 };
 
-module.exports = { readConfig, withJobEnv, jobArgs, jobTokens };
+/**
+ * The inputs of one delivery after the pr-event relay. A CI run becomes its PR's reconcile event, fetched live, and gives
+ * undefined when the run's head has no open PR, as the pr-event action skips it. Other events keep their inputs. The relay
+ * saves the event to RUNNER_TEMP for `apply`, so it runs inside `withJobEnv`.
+ */
+const relayJob = async ({ eventName, payload, inputs }, { github, log }) => {
+  if (eventName !== 'workflow_run') return inputs;
+  const outputs = {};
+  const core = { ...createCore(log), setOutput: (name, value) => Object.assign(outputs, { [name]: value }) };
+  const [owner, repo] = payload.repository.full_name.split('/');
+  await prEvent.load({ github, context: { eventName, payload, repo: { owner, repo } }, core });
+  if (outputs.name !== 'pull_request') return undefined;
+  return { ...inputs, eventName: outputs.name, eventAction: outputs.action, prNumber: outputs.number };
+};
+
+module.exports = { readConfig, withJobEnv, jobArgs, jobTokens, relayJob };

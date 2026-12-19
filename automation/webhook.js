@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
-const { WEBHOOK_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { PR_EVENT_PATH } = require('../.github/actions/pr-event/pr-event.js');
 
 const verifySignature = (secret, rawBody, header) => {
   if (!secret || typeof header !== 'string' || !/^sha256=[0-9a-f]{64}$/.test(header)) return false;
@@ -14,25 +15,40 @@ const prNumberOf = (payload) => {
   return '';
 };
 
-/** The events the workflows filter out before the pipeline: see WEBHOOK_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. */
+/** The PR number of a merge group, from its `gh-readonly-queue/<base>/pr-<number>-<sha>` head ref. */
+const mergeGroupNumber = (payload) => payload.merge_group?.head_ref?.match(/\/pr-(\d+)-[0-9a-f]+$/)?.[1] ?? '';
+
+/** Whether a workflow run is one the automate job relays: a completed CI run of a pull_request that was not cancelled. */
+const reconciles = (run) => run?.name === RECONCILE_WORKFLOW && run.path !== PR_EVENT_PATH && run.event === 'pull_request' && run.conclusion !== 'cancelled';
+
+/** The events the workflows filter out before the pipeline: see WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS and BOT_STATE_LABELS. */
 const skipped = (event, payload) => {
   if (!Object.hasOwn(WEBHOOK_ACTIONS, event) || !WEBHOOK_ACTIONS[event].includes(payload.action)) return true;
   if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
+  if (event === 'workflow_run') return !reconciles(payload.workflow_run);
+  if (event === 'repository_dispatch') return !DISPATCH_ACTIONS.includes(payload.action);
   const labelEvent = payload.action === 'labeled' || payload.action === 'unlabeled';
   return event === 'pull_request' && labelEvent && payload.sender?.type === 'Bot' && BOT_STATE_LABELS.includes(payload.label?.name);
 };
 
+/**
+ * The `pipeline.js` arguments of a webhook, or undefined for an event the workflows filter out. A CI run becomes its PR's
+ * reconcile event, as the pr-event action relays it. Its PR number comes from the run here, and `relayJob` finds it live.
+ */
 const toPipelineArgs = (event, payload) => {
   if (skipped(event, payload)) return undefined;
+  if (event === 'workflow_run') return { eventName: event, payload, inputs: { eventName: 'pull_request', eventAction: 'reconcile', prNumber: String(payload.workflow_run.pull_requests?.[0]?.number ?? '') } };
   const eventAction = payload.action || '';
   return { eventName: event, payload, inputs: { eventName: event, eventAction, prNumber: prNumberOf(payload) } };
 };
 
-const queueKey = (_event, payload) => {
+const queueKey = (event, payload) => {
   const repo = payload.repository?.full_name;
-  const number = prNumberOf(payload) || payload.check_run?.pull_requests?.[0]?.number;
+  const number = prNumberOf(payload) || (payload.check_run ?? payload.workflow_run)?.pull_requests?.[0]?.number || mergeGroupNumber(payload);
   if (number) return `${repo}#pr-${number}`;
-  if (payload.check_run) return `${repo}#sha-${payload.check_run.head_sha}`;
+  const sha = (payload.check_run ?? payload.workflow_run ?? payload.merge_group)?.head_sha;
+  if (sha) return `${repo}#sha-${sha}`;
+  if (event === 'repository_dispatch') return `${repo}#dispatch-${payload.action}`;
   return `${repo}#issue-${payload.issue?.number ?? ''}`;
 };
 
@@ -43,6 +59,7 @@ const coalesceToken = (event, payload) =>
     payload.label?.name,
     payload.requested_reviewer?.login ?? payload.requested_team?.slug,
     payload.check_run && `${payload.check_run.name}:${payload.check_run.conclusion}`,
+    payload.merge_group?.head_sha,
   ]
     .map((part) => part ?? '')
     .join('|');

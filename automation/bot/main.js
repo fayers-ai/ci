@@ -1,6 +1,6 @@
 const pipeline = require('../pipeline.js');
 const { createReceiver } = require('./server.js');
-const { readConfig, withJobEnv, jobArgs, jobTokens } = require('../job/shim.js');
+const { readConfig, withJobEnv, jobArgs, jobTokens, relayJob } = require('../job/shim.js');
 const { createTokenSource } = require('../job/token.js');
 
 const log = (line) => console.log(line);
@@ -16,7 +16,11 @@ const main = async () => {
 
   const runJob = async (job) => {
     const tokens = await jobTokens(tokenSource, job);
-    await withJobEnv(config, () => pipeline.run(jobArgs(job, { tokens, config, getOctokit, log: (line) => log(`[${job.deliveryId}] ${line}`) })));
+    const jobLog = (line) => log(`[${job.deliveryId}] ${line}`);
+    await withJobEnv(config, async () => {
+      const inputs = await relayJob(job, { github: getOctokit(tokens.githubToken), log: jobLog });
+      if (inputs) await pipeline.run(jobArgs({ ...job, inputs }, { tokens, config, getOctokit, log: jobLog }));
+    });
   };
 
   const receiver = createReceiver({ config, runJob, log });

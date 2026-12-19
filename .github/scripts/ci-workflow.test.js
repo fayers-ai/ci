@@ -250,7 +250,7 @@ for (const [name, pattern] of [
 
 test('the webhook receiver takes the same event actions as the workflow triggers', () => {
   const types = (file, event) => {
-    const match = read('.github', 'workflows', file).match(new RegExp(`\\n {2}${event}:\\n {4}types: \\[([^\\]]*)\\]`));
+    const match = read('.github', 'workflows', file).match(new RegExp(`\\n {2}${event}:\\n(?: {4}workflows: .*\\n)? {4}types: \\[([^\\]]*)\\]`));
     return match ? match[1].split(',').map((type) => type.trim()) : [];
   };
   const triggers = (event) => [...types('pr-event.yml', event), ...types('project-automation.yml', event)];
