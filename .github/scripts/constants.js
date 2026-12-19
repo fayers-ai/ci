@@ -19,6 +19,11 @@ const WEBHOOK_ACTIONS = {
   repository_dispatch: ['rebase-queue', 'dependencies-recheck', 'threads-recheck'],
   merge_group: ['checks_requested'],
 };
+// Events the receiver takes that no workflow triggers on: a thread resolved or unresolved, and a reply in a thread.
+const BOT_ONLY_ACTIONS = {
+  pull_request_review_thread: ['resolved', 'unresolved'],
+  pull_request_review_comment: ['created'],
+};
 const RECONCILE_WORKFLOW = 'CI';
 // The fayers-ai-bot App's own login, whose comments the receiver ignores.
 const BOT_LOGIN = 'fayers-ai-bot[bot]';
@@ -27,4 +32,4 @@ const FAILED_CHECK_RUN_CONCLUSIONS = ['failure', 'timed_out'];
 const BOT_STATE_LABELS = ['blocked', 'blocked:checks', 'blocked:changes-requested', 'blocked:dependencies', 'blocked:threads', 'pending:approval', 'approved:agent', 'pending:merge-queue'];
 const RENOVATE_SAFE_BRANCHES = ['renovate/all-minor-patch', 'renovate/biome', 'renovate/github-actions', 'renovate/lock-file-maintenance', 'renovate/pi-extensions'];
 
-module.exports = { RELEASE_BRANCH_PREFIX, RELEASE_BRANCH, SHARED_FILES_BRANCH, COPILOT_REVIEWER, CI_PULL_REQUEST_ACTIONS, WEBHOOK_ACTIONS, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, RENOVATE_SAFE_BRANCHES };
+module.exports = { RELEASE_BRANCH_PREFIX, RELEASE_BRANCH, SHARED_FILES_BRANCH, COPILOT_REVIEWER, CI_PULL_REQUEST_ACTIONS, WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, RENOVATE_SAFE_BRANCHES };

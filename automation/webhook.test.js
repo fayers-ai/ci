@@ -56,7 +56,7 @@ test('toPipelineArgs takes only the actions the workflow triggers take', () => {
   assert.equal(toPipelineArgs('pull_request_review', { action: 'submitted', pull_request: { number: 1 } }).eventName, 'pull_request_review');
   for (const action of ['edited', 'labeled', 'field_added']) assert.equal(toPipelineArgs('issues', { action, issue: { number: 2 } }), undefined);
   assert.equal(toPipelineArgs('issues', { action: 'status_changed', issue: { number: 2 } }).inputs.eventAction, 'status_changed');
-  assert.equal(toPipelineArgs('pull_request_review_comment', { action: 'created', pull_request: { number: 1 } }), undefined);
+  assert.equal(toPipelineArgs('pull_request_review_comment', { action: 'deleted', pull_request: { number: 1 } }), undefined);
   assert.equal(toPipelineArgs('constructor', { action: 'created' }), undefined);
 });
 
@@ -155,4 +155,13 @@ test('toPipelineArgs takes an edit of a Copilot review, which may be the only de
   const review = (login) => toPipelineArgs('pull_request_review', { action: 'edited', review: { user: { login } }, pull_request: { number: 9 } });
   assert.equal(review('copilot-pull-request-reviewer[bot]').inputs.eventAction, 'edited');
   assert.equal(review('alexfayers'), undefined);
+});
+
+test('toPipelineArgs takes thread resolves, unresolves and replies, except the bot\u2019s own replies', () => {
+  const args = (event, action, login = 'alexfayers') => toPipelineArgs(event, { action, sender: { login }, pull_request: { number: 4 } });
+  assert.equal(args('pull_request_review_thread', 'resolved').inputs.prNumber, '4');
+  assert.equal(args('pull_request_review_thread', 'unresolved').inputs.eventAction, 'unresolved');
+  assert.equal(args('pull_request_review_comment', 'created').inputs.eventName, 'pull_request_review_comment');
+  assert.equal(args('pull_request_review_comment', 'edited'), undefined);
+  assert.equal(args('pull_request_review_comment', 'created', 'fayers-ai-bot[bot]'), undefined);
 });

@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { WEBHOOK_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
 const { PR_EVENT_PATH } = require('../.github/actions/pr-event/pr-event.js');
 
 const verifySignature = (secret, rawBody, header) => {
@@ -35,6 +35,7 @@ const copilotReviewEdit = (event, payload) => event === 'pull_request_review' &&
 const skipped = (event, payload) => {
   if (event === 'push') return !toDefaultBranch(payload);
   if (copilotReviewEdit(event, payload)) return false;
+  if (Object.hasOwn(BOT_ONLY_ACTIONS, event)) return !BOT_ONLY_ACTIONS[event].includes(payload.action) || payload.sender?.login === BOT_LOGIN;
   if (!Object.hasOwn(WEBHOOK_ACTIONS, event) || !WEBHOOK_ACTIONS[event].includes(payload.action)) return true;
   if (event === 'issue_comment') return !payload.issue?.pull_request || payload.sender?.login === BOT_LOGIN;
   if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
