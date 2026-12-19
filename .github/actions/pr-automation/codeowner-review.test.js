@@ -163,7 +163,7 @@ test('bot PRs pass without review only from known-safe branches', async () => {
     ['renovate[bot]', 'renovate/lock-file-maintenance', ['ci'], [], 'success'],
     ['renovate[bot]', 'renovate/pi-extensions', [], [], 'success'],
     ['renovate[bot]', 'renovate/major-updates', ['needs-review'], [], 'pending'],
-    ['renovate[bot]', 'renovate/major-updates', [], [[OWNER, 'APPROVED']], 'pending'],
+    ['renovate[bot]', 'renovate/major-updates', [], [[OWNER, 'APPROVED']], 'success'],
     ['renovate[bot]', 'renovate/all-minor-patch-2', [], [], 'pending'],
     ['renovate[bot]', 'feature/all-minor-patch', [], [], 'pending'],
     ['dependabot[bot]', 'renovate/all-minor-patch', [], [], 'pending'],
@@ -321,7 +321,7 @@ test('review:agent without a local-review success on the head needs a human appr
   assert.deepEqual(stranger.labelCalls.filter(([call, labels]) => call === 'addLabels' && labels.includes('review:maintainers')).length, 1);
   const f = tiered({ author: OWNER, labels: ['bug'], localReview: null, copilotApproved: false, reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] });
   await gate(f);
-  assert.deepEqual(f.labelCalls.filter(([call]) => call === 'addLabels').flatMap(([, labels]) => labels).filter((label) => label.startsWith('review:')), []);
+  assert.deepEqual(f.labelCalls.filter(([call]) => call === 'addLabels').flatMap(([, labels]) => labels).filter((label) => label.startsWith('review:')), ['review:human']);
 });
 
 test('review:agent keeps its tier with a local-review success on an earlier head when the rebase since kept the diff', async () => {
@@ -716,8 +716,8 @@ test('review:agent counts only when the repo owner added it last or approved aft
     ['review:agent re-added by the owner after automation', { labels: ['review:agent', 'review:maintainers'], labelEvents: [['review:agent', 'friend', BEFORE], ['review:maintainers', 'github-actions[bot]', BEFORE], ['review:agent', OWNER, AFTER]] }, [['success'], [], [['removeLabel', 'review:maintainers']]]],
     ['review:agent added by automation to the approved owner PR', { author: OWNER, labelEvents: [['review:agent', 'github-actions[bot]', BEFORE]], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['success'], [], []]],
     ['no tier label on the approved owner PR', { author: OWNER, labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['success'], [], [['addLabels', ['review:agent']]]]],
-    ['no tier label on the owner PR Copilot approved on an older commit', { author: OWNER, labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true, 'old']] }, [['pending'], [], []]],
-    ['no tier label on another author approved PR', { labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['pending'], [], []]],
+    ['no tier label on the owner PR Copilot approved on an older commit', { author: OWNER, labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true, 'old']] }, [['pending'], [], [['addLabels', ['review:human']]]]],
+    ['no tier label on another author approved PR', { labels: ['bug'], reviews: [['copilot-pull-request-reviewer[bot]', 'APPROVED', true]] }, [['pending'], [[7, ['alice', 'bob', OWNER]]], [['addLabels', ['review:human']]]]],
   ]) {
     const f = tiered({ labels: ['review:agent'], copilotApproved: false, ...options }); await gate(f);
     assert.deepEqual([f.calls.map(([, , state]) => state), f.requests, f.labelCalls.filter(([call, label]) => ['addLabels', 'removeLabel'].includes(call) && String(label).startsWith('review:'))], expected, name);
@@ -773,12 +773,23 @@ test('a PR with an unresolved review thread does not wait on approval, and waits
   }
 });
 
-test('a PR with no review label creates no tier labels and stays pending without the pending approval label', async () => {
+test('a PR with no review label gets review:human and waits for the owner approval', async () => {
   const f = tiered({ labels: ['bug'] });
   await gate(f);
   assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending']]);
-  assert.deepEqual(f.labelCalls.filter(([, name]) => String(name).startsWith('review:')), []);
-  assert.deepEqual(f.labelCalls.filter(([, name]) => name === 'pending:approval' || (Array.isArray(name) && name.includes('pending:approval'))), []);
+  assert.deepEqual(tierLabelCalls(f), [['addLabels', ['review:human']]]);
+  const approved = tiered({ labels: ['bug'], reviews: [[OWNER, 'APPROVED']] });
+  await gate(approved);
+  assert.deepEqual(approved.calls, [['abc', 'codeowner-review', 'success']]);
+});
+
+test('a review:human that automation added gives way to a tier label a person adds', async () => {
+  const f = tiered({ labels: ['review:human', 'review:agent'], labelEvents: [['review:human', 'fayers-ai-bot[bot]', BEFORE], ['review:agent', OWNER, AFTER]] });
+  await gate(f);
+  assert.deepEqual([f.calls.map(([, , state]) => state), tierLabelCalls(f)], [['success'], [['removeLabel', 'review:human']]]);
+  const kept = tiered({ labels: ['review:human', 'review:agent'], labelEvents: [['review:human', 'friend', BEFORE], ['review:agent', OWNER, AFTER]] });
+  await gate(kept);
+  assert.deepEqual(kept.calls.map(([, , state]) => state), ['pending']);
 });
 
 test('review:human counts only the owner approval, and a Copilot approval moves the owner PR to review:agent', async () => {
@@ -808,8 +819,8 @@ test('a review-tier status from the repo owner or a CI app sets the tier and its
     ['app agent', [['agent', `${apps[0]}[bot]`]], 'success', [['addLabels', ['review:agent']]]],
     ['owner human', [['human', OWNER]], 'pending', [['addLabels', ['review:human']]]],
     ['newest trusted status wins', [['human', OWNER], ['agent', OWNER]], 'pending', [['addLabels', ['review:human']]]],
-    ['collaborator agent', [['agent', 'friend']], 'pending', []],
-    ['failed owner status', [['agent', OWNER, 'failure']], 'pending', []],
+    ['collaborator agent', [['agent', 'friend']], 'pending', [['addLabels', ['review:human']]]],
+    ['failed owner status', [['agent', OWNER, 'failure']], 'pending', [['addLabels', ['review:human']]]],
   ]) {
     const f = tiered({ labels: [], tierStatuses: { abc: statuses } });
     await gate(f);
