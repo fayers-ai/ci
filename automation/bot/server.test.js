@@ -165,3 +165,24 @@ test('a repo that has not cut over logs its plan even with DRY_RUN off, and a cu
     ['d-2'],
   );
 });
+
+test('jobs of different PRs run side by side up to config.jobs, and one PR runs in order', async () => {
+  const running = new Set();
+  let peak = 0;
+  const order = [];
+  const runJob = async (job) => {
+    running.add(job.deliveryId);
+    peak = Math.max(peak, running.size);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    order.push(job.deliveryId);
+    running.delete(job.deliveryId);
+  };
+  const { receiver, url } = await start({ repos: ['o/r'], dryRun: false, jobs: 2 }, { runJob });
+  const pr = (number, delivery, action = 'opened') => post(url, JSON.stringify({ ...payload, action, number, pull_request: { number } }), { 'x-github-delivery': delivery });
+  await Promise.all([pr(1, 'a'), pr(2, 'b'), pr(3, 'c')]);
+  await pr(1, 'a2', 'edited');
+  await receiver.shutdown();
+  assert.equal(peak, 2);
+  assert.ok(order.indexOf('a') < order.indexOf('a2'));
+  assert.equal(order.length, 4);
+});

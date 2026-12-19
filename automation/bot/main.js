@@ -1,6 +1,6 @@
 const pipeline = require('../pipeline.js');
 const { createReceiver } = require('./server.js');
-const { readConfig, withJobEnv, jobArgs, jobTokens, relayJob } = require('../job/shim.js');
+const { readConfig, applyProcessEnv, withJobEnv, jobArgs, jobTokens, relayJob } = require('../job/shim.js');
 const { createTokenSource } = require('../job/token.js');
 const { createSwitch, readVariable } = require('../job/switch.js');
 
@@ -11,6 +11,7 @@ const RETRY = { retries: 3, doNotRetry: [400, 401, 403, 404, 409, 422] };
 
 const main = async () => {
   const config = readConfig(process.env);
+  applyProcessEnv(config);
   const { getOctokit: octokit } = await import('@actions/github');
   const getOctokit = (token) => octokit(token, { retry: RETRY });
   const tokenSource = config.dryRun ? undefined : createTokenSource({ appId: config.appId, privateKey: config.privateKey });
@@ -18,7 +19,7 @@ const main = async () => {
   const runJob = async (job) => {
     const tokens = await jobTokens(tokenSource, job);
     const jobLog = (line) => log(`[${job.deliveryId}] ${line}`);
-    await withJobEnv(config, async () => {
+    await withJobEnv(async () => {
       const inputs = await relayJob(job, { github: getOctokit(tokens.githubToken), log: jobLog });
       if (inputs) await pipeline.run(jobArgs({ ...job, inputs }, { tokens, config, getOctokit, log: jobLog }));
     });

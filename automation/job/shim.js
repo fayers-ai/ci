@@ -4,13 +4,18 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { usesDependenciesToken } = require('../pipeline.js');
 const prEvent = require('../../.github/actions/pr-event/pr-event.js');
-
-const JOB_ENV = ['RUNNER_TEMP', 'PR_DATA_CACHE', 'REVIEW_TEAM', 'REVIEW_OWNERS'];
+const { runInJob } = require('../../.github/actions/job-scope/job-scope.js');
 
 const number = (env, name, fallback) => {
   const value = env[name] ?? String(fallback);
   if (!/^\d+$/.test(value)) throw new Error(`${name} must be a whole number, not "${value}"`);
   return Number(value);
+};
+
+const positive = (env, name, fallback) => {
+  const value = number(env, name, fallback);
+  if (value < 1) throw new Error(`${name} must be at least 1, not "${env[name]}"`);
+  return value;
 };
 
 const FLAGS = { '': false, 0: false, false: false, 1: true, true: true };
@@ -43,23 +48,19 @@ const readConfig = (env, readFile = fs.readFileSync) => {
     reviewOwners: env.REVIEW_OWNERS ?? '',
     dryRun,
     shutdownMs: number(env, 'SHUTDOWN_MS', 25000),
+    jobs: positive(env, 'JOBS', 4),
   });
 };
 
-/** Runs one job with its own RUNNER_TEMP folder and the review settings, then puts back the environment and exit code it found. */
-const withJobEnv = async ({ reviewTeam, reviewOwners }, fn) => {
-  const saved = Object.fromEntries(JOB_ENV.map((name) => [name, process.env[name]]));
-  const exitCode = process.exitCode;
+/** Sets the process-wide settings every job shares: the PR data cache and the review settings. */
+const applyProcessEnv = ({ reviewTeam, reviewOwners }, env = process.env) => Object.assign(env, { PR_DATA_CACHE: '1', REVIEW_TEAM: reviewTeam, REVIEW_OWNERS: reviewOwners });
+
+/** Runs one job in its own temp folder, which `runnerTemp` gives inside it, then removes the folder. Jobs may run side by side. */
+const withJobEnv = async (fn) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'bot-job-'));
-  Object.assign(process.env, { RUNNER_TEMP: folder, PR_DATA_CACHE: '1', REVIEW_TEAM: reviewTeam, REVIEW_OWNERS: reviewOwners });
   try {
-    return await fn();
+    return await runInJob({ runnerTemp: folder }, fn);
   } finally {
-    for (const [name, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-    process.exitCode = exitCode;
     fs.rmSync(folder, { recursive: true, force: true });
   }
 };
@@ -70,7 +71,13 @@ const getExecOutput = (command, args, { input } = {}) =>
     child.stdin.end(input ?? '');
   });
 
-const createCore = (log) => ({
+/** A job's own exit code, which its `core.setFailed` sets in place of `process.exitCode`. */
+const createExit = () => {
+  let code;
+  return { get: () => code, set: (value) => (code = value) };
+};
+
+const createCore = (log, exit = createExit()) => ({
   info: (message) => log(message),
   debug: () => {},
   warning: (message) => log(`warning: ${message}`),
@@ -79,7 +86,7 @@ const createCore = (log) => ({
   endGroup: () => {},
   setOutput: () => {},
   setFailed: (message) => {
-    process.exitCode = 1;
+    exit.set(1);
     log(`error: ${message}`);
   },
   summary: {
@@ -101,9 +108,11 @@ const jobTokens = async (tokens, { payload, inputs }) => {
 /** The `actions/github-script` arguments that `pipeline.run` takes, for one webhook delivery. */
 const jobArgs = ({ deliveryId, eventName, payload, inputs }, { tokens, config, getOctokit, log }) => {
   const [owner, repo] = payload.repository.full_name.split('/');
+  const exit = createExit();
   return {
+    exit,
     context: { eventName, payload, runId: deliveryId, ref: `refs/heads/${payload.repository.default_branch}`, repo: { owner, repo }, issue: { owner, repo, number: (payload.issue ?? payload.pull_request)?.number ?? (Number(inputs.prNumber) || undefined) } },
-    core: createCore(log),
+    core: createCore(log, exit),
     exec: { getExecOutput },
     getOctokit,
     inputs: { ...inputs, ...tokens, project: config.project, closedPrs: '' },
@@ -125,4 +134,4 @@ const relayJob = async ({ eventName, payload, inputs }, { github, log }) => {
   return { ...inputs, eventName: outputs.name, eventAction: outputs.action, prNumber: outputs.number };
 };
 
-module.exports = { readConfig, withJobEnv, jobArgs, jobTokens, relayJob };
+module.exports = { readConfig, applyProcessEnv, withJobEnv, jobArgs, jobTokens, relayJob };

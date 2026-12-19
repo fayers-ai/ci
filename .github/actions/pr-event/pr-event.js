@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { runnerTemp } = require('../job-scope/job-scope.js');
 
 const PR_EVENT_WORKFLOW = 'PR event';
 // A run's name is its run-name, so a PR event run is known by its workflow file.
@@ -13,7 +14,7 @@ const RECORD_FIELDS = { label: ['name'], requested_reviewer: ['login', 'type'], 
 const RECONCILE_WORKFLOWS = ['CI', 'Running Copilot Code Review'];
 const STATUS_CONTEXT = 'automation';
 const REASON = /^[A-Za-z_]{1,40}$/;
-const EVENT_FILE = () => path.join(process.env.RUNNER_TEMP ?? '', 'pr-event.json');
+const EVENT_FILE = () => path.join(runnerTemp() ?? '', 'pr-event.json');
 
 class InvalidRecord extends Error {}
 

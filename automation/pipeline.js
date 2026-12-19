@@ -139,10 +139,13 @@ function stepArgs({ step, context, core, exec, getOctokit, inputs }) {
   return { github, context: copyContext(context), core, exec, inputs, getOctokit: client, teamClient: removeClient, removeClient };
 }
 
+/** The exit code `core.setFailed` sets in Actions. The receiver passes one per job, so jobs can run side by side. */
+const PROCESS_EXIT = { get: () => process.exitCode, set: (code) => Object.assign(process, { exitCode: code }) };
+
 /** Runs one step. A failure of a continue-on-error step is logged and its exit code dropped. Returns the failure of any other step. */
 async function runStep(step, options) {
-  const { core, apply } = options;
-  const exitCode = process.exitCode;
+  const { core, apply, exit = PROCESS_EXIT } = options;
+  const exitCode = exit.get();
   let failure;
   core.startGroup(step.name);
   try {
@@ -153,19 +156,19 @@ async function runStep(step, options) {
     failure = error;
   }
   core.endGroup();
-  if (!step.continueOnError) return failure ?? (process.exitCode !== exitCode ? new Error(`${step.name} failed`) : undefined);
+  if (!step.continueOnError) return failure ?? (exit.get() !== exitCode ? new Error(`${step.name} failed`) : undefined);
   if (failure) core.error(`${step.name}: ${failure.message}`);
-  process.exitCode = exitCode;
+  exit.set(exitCode);
   return undefined;
 }
 
 /** Runs the steps that fit the event. After a failed step only the `always` steps run, and the first failure is thrown at the end. */
-async function run({ context, core, exec, getOctokit, inputs, steps = STEPS, apply = load('pr-event', 'pr-event.js').apply }) {
+async function run({ context, core, exec, getOctokit, inputs, steps = STEPS, apply = load('pr-event', 'pr-event.js').apply, exit }) {
   const args = { eventName: context.eventName, payload: context.payload, inputs };
   let failure;
   for (const step of steps) {
     if (!step.when(args) || (failure && !step.always)) continue;
-    const error = await runStep(step, { context, core, exec, getOctokit, inputs, apply });
+    const error = await runStep(step, { context, core, exec, getOctokit, inputs, apply, exit });
     failure ??= error;
   }
   if (failure) throw failure;

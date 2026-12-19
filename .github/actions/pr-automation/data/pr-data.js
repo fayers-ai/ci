@@ -1,9 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { runnerTemp } = require('../../job-scope/job-scope.js');
 
 const memo = new WeakMap();
 
-const cacheFile = (key) => (process.env.PR_DATA_CACHE && process.env.RUNNER_TEMP ? path.join(process.env.RUNNER_TEMP, `pr-data-${key.replace(/[^\w.-]/g, '_')}.json`) : undefined);
+const cacheFile = (key) => (process.env.PR_DATA_CACHE && runnerTemp() ? path.join(runnerTemp(), `pr-data-${key.replace(/[^\w.-]/g, '_')}.json`) : undefined);
 
 function readCached(key) {
   const file = cacheFile(key);
