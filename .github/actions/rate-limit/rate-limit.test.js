@@ -13,6 +13,7 @@ function fakeOctokit(failures) {
     return { data: 'ok' };
   };
   octokit.request = (options) => octokit.wrap(request, options);
+  octokit.graphql = Object.assign(async () => (await octokit.request({})).data, { paginate: 'kept' });
   return octokit;
 }
 
@@ -26,4 +27,19 @@ test('a client waits out each rate-limited request until the cap, and fails othe
   await assert.rejects(github.request({}), /rate limit/);
   await assert.rejects(github.request({}), /not accessible/);
   assert.equal(waits.length, 2);
+});
+
+const graphqlLimited = (headers) => Object.assign(new Error('Request failed due to following response errors:\n - API rate limit already exceeded for installation ID 1.'), { name: 'GraphqlResponseError', headers, errors: [{ type: 'RATE_LIMIT', code: 'graphql_rate_limit' }] });
+
+test('a GraphQL call waits out a RATE_LIMIT error until the reset, and keeps its helpers', async () => {
+  const waits = [];
+  const delay = async (ms) => waits.push(ms);
+  const failures = [graphqlLimited(resetIn(100)), null, graphqlLimited(resetIn(300)), Object.assign(new Error('Field missing'), { errors: [{ type: 'INVALID' }] })];
+  const github = retryRateLimits(fakeOctokit(failures), { delay, maxWaitMs: 200000 });
+  assert.equal(await github.graphql('query {}'), 'ok');
+  assert.ok(waits[0] > 95000 && waits[0] <= 101000, String(waits[0]));
+  await assert.rejects(github.graphql('query {}'), /rate limit already exceeded/);
+  await assert.rejects(github.graphql('query {}'), /Field missing/);
+  assert.equal(waits.length, 1);
+  assert.equal(github.graphql.paginate, 'kept');
 });
