@@ -66,9 +66,20 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PROMPTS: ${{ steps.repos.outputs.prompts }}
           REPO_ARGS: ${{ steps.repos.outputs.args }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          # shellcheck disable=SC2086
-          uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score $REPO_ARGS --write --dates
+          set -euo pipefail
+          if [ "$EVENT_NAME" = issues ]; then
+            # Score only the event's issue. The other repos only feed the date plan.
+            others="$(printf '%s\n' "$REPO_ARGS" | grep -vxF -- "--repo $EVENT_REPO" | sed 's/^--repo /-R /' | tr '\n' ' ')"
+            # shellcheck disable=SC2086
+            uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score --write --dates -R "$EVENT_REPO" "$ISSUE_NUMBER" $others
+          else
+            # shellcheck disable=SC2086
+            uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score $REPO_ARGS --write --dates
+          fi
       - name: Fail without a token
         if: steps.app.outputs.token == ''
         run: |
