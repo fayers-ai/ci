@@ -151,3 +151,17 @@ test('a failed job is logged and later jobs still run', async () => {
   assert.equal(calls, 2);
   assert.deepEqual(logs, ['job d-1 o/r#pr-7 failed: boom']);
 });
+
+test('a repo that has not cut over logs its plan even with DRY_RUN off, and a cut-over repo runs its job', async () => {
+  const live = new Set(['o/live']);
+  const { receiver, url, logs, jobs } = await start({ repos: ['o/r', 'o/live'], dryRun: false }, { isLive: async (name) => live.has(name) });
+  await post(url, JSON.stringify(payload));
+  await post(url, JSON.stringify({ ...payload, repository: { full_name: 'o/live' } }), { 'x-github-delivery': 'd-2' });
+  await receiver.shutdown();
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^dry run d-1 o\/r#pr-7 /);
+  assert.deepEqual(
+    jobs.map((job) => job.deliveryId),
+    ['d-2'],
+  );
+});
