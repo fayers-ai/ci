@@ -12,6 +12,12 @@ const number = (env, name, fallback) => {
   return Number(value);
 };
 
+const positive = (env, name, fallback) => {
+  const value = number(env, name, fallback);
+  if (value < 1) throw new Error(`${name} must be at least 1, not "${env[name]}"`);
+  return value;
+};
+
 const FLAGS = { '': false, 0: false, false: false, 1: true, true: true };
 
 const flag = (env, name) => {
@@ -42,7 +48,7 @@ const readConfig = (env, readFile = fs.readFileSync) => {
     reviewOwners: env.REVIEW_OWNERS ?? '',
     dryRun,
     shutdownMs: number(env, 'SHUTDOWN_MS', 25000),
-    jobs: number(env, 'JOBS', 4),
+    jobs: positive(env, 'JOBS', 4),
   });
 };
 

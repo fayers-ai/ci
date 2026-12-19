@@ -28,6 +28,8 @@ test('readConfig reads the settings with their defaults and fails on a missing r
   assert.throws(() => readConfig({ WEBHOOK_SECRET: 's' }), /APP_ID, APP_PRIVATE_KEY/);
   assert.throws(() => readConfig({ APP_ID: '1', APP_PRIVATE_KEY: 'k' }), /WEBHOOK_SECRET/);
   assert.throws(() => readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', PORT: 'x' }), /PORT/);
+  assert.throws(() => readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', JOBS: '0' }), /JOBS must be at least 1/);
+  assert.equal(readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', JOBS: '2' }).jobs, 2);
 });
 
 test('withJobEnv gives each job its own temp folder, even when jobs overlap, and removes it after', async () => {
