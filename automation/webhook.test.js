@@ -88,3 +88,48 @@ test('coalesceToken tells apart events that differ in action, label, reviewer or
   assert.ok(tokens.every((token) => !token.includes('undefined')));
   assert.equal(coalesceToken('pull_request', { action: 'synchronize', after: '1' }), coalesceToken('pull_request', { action: 'synchronize', after: '2' }));
 });
+
+const ciRun = (fields = {}) => ({ name: 'CI', path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: 'success', head_sha: 'abc', head_branch: 'feat', pull_requests: [{ number: 9 }], ...fields });
+
+test('toPipelineArgs turns a completed CI run of a PR into its reconcile event', () => {
+  const payload = { action: 'completed', workflow_run: ciRun() };
+  const args = toPipelineArgs('workflow_run', payload);
+  assert.equal(args.eventName, 'workflow_run');
+  assert.equal(args.payload, payload);
+  assert.deepEqual(args.inputs, { eventName: 'pull_request', eventAction: 'reconcile', prNumber: '9' });
+  assert.equal(toPipelineArgs('workflow_run', { action: 'completed', workflow_run: ciRun({ pull_requests: [] }) }).inputs.prNumber, '');
+});
+
+test('toPipelineArgs skips the workflow runs the automate job skips', () => {
+  const run = (action, fields) => toPipelineArgs('workflow_run', { action, workflow_run: ciRun(fields) });
+  assert.equal(run('requested'), undefined);
+  assert.equal(run('completed', { conclusion: 'cancelled' }), undefined);
+  for (const event of ['push', 'merge_group']) assert.equal(run('completed', { event }), undefined);
+  assert.equal(run('completed', { name: 'Release' }), undefined);
+  assert.equal(run('completed', { name: 'PR event' }), undefined);
+  assert.equal(run('completed', { path: '.github/workflows/pr-event.yml' }), undefined);
+  assert.equal(run('completed', { conclusion: 'failure' }).inputs.eventAction, 'reconcile');
+});
+
+test('toPipelineArgs takes a merge group and only the dispatches the automate job runs', () => {
+  const group = toPipelineArgs('merge_group', { action: 'checks_requested', merge_group: { head_sha: 'def', head_ref: 'refs/heads/gh-readonly-queue/main/pr-5-abc' } });
+  assert.deepEqual(group.inputs, { eventName: 'merge_group', eventAction: 'checks_requested', prNumber: '' });
+  assert.equal(toPipelineArgs('merge_group', { action: 'destroyed', merge_group: {} }), undefined);
+  for (const action of ['dependencies-recheck', 'threads-recheck']) assert.equal(toPipelineArgs('repository_dispatch', { action }).inputs.eventAction, action);
+  assert.equal(toPipelineArgs('repository_dispatch', { action: 'rebase-queue' }), undefined);
+  assert.equal(toPipelineArgs('repository_dispatch', { action: 'other' }), undefined);
+});
+
+test('queueKey groups a CI run and a merge group with their PR, else by head commit, and a dispatch by its action', () => {
+  const repository = { full_name: 'o/r' };
+  assert.equal(queueKey('workflow_run', { repository, workflow_run: ciRun() }), 'o/r#pr-9');
+  assert.equal(queueKey('workflow_run', { repository, workflow_run: ciRun({ pull_requests: [] }) }), 'o/r#sha-abc');
+  assert.equal(queueKey('merge_group', { repository, merge_group: { head_sha: 'def', head_ref: 'refs/heads/gh-readonly-queue/main/pr-5-abc123' } }), 'o/r#pr-5');
+  assert.equal(queueKey('merge_group', { repository, merge_group: { head_sha: 'def', head_ref: 'refs/heads/other' } }), 'o/r#sha-def');
+  assert.equal(queueKey('repository_dispatch', { repository, action: 'threads-recheck' }), 'o/r#dispatch-threads-recheck');
+});
+
+test('coalesceToken keeps merge groups of one PR apart', () => {
+  const group = (sha) => coalesceToken('merge_group', { action: 'checks_requested', merge_group: { head_sha: sha } });
+  assert.notEqual(group('a'), group('b'));
+});

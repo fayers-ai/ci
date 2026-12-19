@@ -88,3 +88,32 @@ test('a check_run delivery lists the open PRs of the default branch to label con
   await labelConflicts({ github, context, core: { info: () => {} }, syncStatus: false });
   assert.deepEqual(calls, [{ owner: 'o', repo: 'r', state: 'open', base: 'trunk', per_page: 100 }]);
 });
+
+test('relayJob turns a CI run into the live reconcile event of its PR and skips a run with no open PR', async () => {
+  const { relayJob } = require('./shim.js');
+  const repository = { full_name: 'o/r' };
+  const run = { id: 1, name: 'CI', path: '.github/workflows/ci.yml', event: 'pull_request', head_sha: 'abc', created_at: 't', pull_requests: [] };
+  const pr = { number: 9, state: 'open', draft: false, title: 't', body: 'b', head: { sha: 'abc', repo: { full_name: 'o/r' } } };
+  const github = (prs) => ({
+    rest: {
+      repos: {
+        listPullRequestsAssociatedWithCommit: async () => ({ data: prs }),
+        listCommitStatusesForRef: async () => ({ data: [] }),
+        createCommitStatus: async () => ({}),
+      },
+      pulls: { get: async () => ({ data: pr }) },
+    },
+  });
+  const job = { eventName: 'workflow_run', payload: { action: 'completed', workflow_run: { ...run, head_repository: repository }, repository }, inputs: { eventName: 'pull_request', eventAction: 'reconcile', prNumber: '' } };
+  await withJobEnv({ reviewTeam: '', reviewOwners: '' }, async () => {
+    assert.deepEqual(await relayJob(job, { github: github([pr]), log: () => {} }), { eventName: 'pull_request', eventAction: 'reconcile', prNumber: '9' });
+    const saved = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/pr-event.json`, 'utf8'));
+    assert.equal(saved.payload.action, 'reconcile');
+    assert.equal(saved.payload.pull_request.number, 9);
+  });
+  await withJobEnv({ reviewTeam: '', reviewOwners: '' }, async () => {
+    assert.equal(await relayJob(job, { github: github([]), log: () => {} }), undefined);
+  });
+  const other = { eventName: 'issues', payload: {}, inputs: { prNumber: '' } };
+  assert.equal(await relayJob(other, { github: github([]), log: () => {} }), other.inputs);
+});
