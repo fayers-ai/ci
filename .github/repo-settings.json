@@ -546,8 +546,7 @@
               "parameters": {
                 "required_status_checks": [
                   {
-                    "context": "codeowner-review",
-                    "integration_id": 15368
+                    "context": "codeowner-review"
                   },
                   {
                     "context": "name-check / name-check",
@@ -555,7 +554,7 @@
                   },
                   {
                     "context": "pr-template-check",
-                    "integration_id": 15368
+                    "integration_id": 6287506
                   },
                   {
                     "context": "test",
