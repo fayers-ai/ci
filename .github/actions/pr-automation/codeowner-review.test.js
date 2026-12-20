@@ -937,6 +937,19 @@ test('approved:agent is not added when the head moved or review:agent was remove
   }
 });
 
+test('approved:agent stays on a PR that closed after the gate read it', async () => {
+  const f = tiered({ labels: ['review:human', 'approved:agent'], labelEvents: [['approved:agent', 'friend', '2020-01-01T00:00:00Z']] });
+  const read = f.github.rest.pulls.get;
+  let n = 0;
+  f.github.rest.pulls.get = async (args) => {
+    const result = await read(args);
+    if (++n > 1) result.data.state = 'closed';
+    return result;
+  };
+  await gate(f);
+  assert.deepEqual(approvedAgentCalls(f), []);
+});
+
 test('moving a review:human PR to review:agent creates the label only when the PR lacks it', async () => {
   const reviews = [['copilot-pull-request-reviewer[bot]', 'APPROVED', true, 'abc', '### \u{1F7E2} Approval recommended']];
   const creates = async (labels) => {

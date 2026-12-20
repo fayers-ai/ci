@@ -2,10 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { syncQueueLabel, PENDING_MERGE_QUEUE_LABEL } = require('./queue-label.js');
 
-function run(action, labels = []) {
+function run(action, labels = [], state = 'open', liveState = state) {
   const calls = [];
   const github = {
     rest: {
+      pulls: { get: async () => ({ data: { state: liveState } }) },
       issues: {
         createLabel: async ({ name }) => calls.push(['create', name]),
         addLabels: async ({ issue_number: number, labels: added }) => calls.push(['add', number, ...added]),
@@ -13,7 +14,7 @@ function run(action, labels = []) {
       },
     },
   };
-  const context = { repo: { owner: 'o', repo: 'r' }, payload: { action, pull_request: { number: 7, labels: labels.map((name) => ({ name })) } } };
+  const context = { repo: { owner: 'o', repo: 'r' }, payload: { action, pull_request: { number: 7, state, labels: labels.map((name) => ({ name })) } } };
   return syncQueueLabel({ github, context, core: { warning() {} } }).then(() => calls);
 }
 
@@ -35,4 +36,12 @@ test('an enqueued PR loses the label', async () => {
 
 test('an enqueued PR without the label changes nothing', async () => {
   assert.deepEqual(await run('enqueued'), []);
+});
+
+test('a dequeued PR that the merge closed gets no label', async () => {
+  assert.deepEqual(await run('dequeued', [], 'closed'), []);
+});
+
+test('a dequeued PR whose payload says open but live state is closed gets no label', async () => {
+  assert.deepEqual(await run('dequeued', [], 'open', 'closed'), []);
 });

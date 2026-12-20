@@ -132,11 +132,11 @@ test('a PR has its label events read once per run', async () => {
   assert.equal(reads.filter((method) => method === undefined).length, 1);
 });
 
-test('a closed PR loses every bot-managed state label it has', async () => {
+test('a closed PR loses every state and pending label it has and keeps approved:agent', async () => {
   const changes = [];
   const github = { rest: { issues: { removeLabel: () => assert.fail('removal must use the token client') } } };
   const removeClient = { rest: { issues: { removeLabel: async (args) => changes.push([args.issue_number, args.name]) } } };
-  const names = ['blocked:checks', 'blocked:conflicts', 'blocked:changes-requested', 'pending:approval', 'approved:agent', 'pending:merge-queue', 'area:ci', 'breaking', 'review:human', 'blocked'];
+  const names = ['blocked:checks', 'blocked:conflicts', 'blocked:changes-requested', 'pending:approval', 'pending:merge-queue', 'pending:other', 'approved:agent', 'area:ci', 'breaking', 'review:human', 'blocked'];
   const context = { repo: { owner: 'o', repo: 'r' }, payload: { pull_request: { number: 7, labels: names.map((name) => ({ name })) } } };
   await clearStateLabels({ github, removeClient, context, core: { warning() {} } });
   assert.deepEqual(changes, names.slice(0, 6).map((name) => [7, name]));

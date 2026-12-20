@@ -1,5 +1,4 @@
-const { BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, PENDING_APPROVAL_LABEL, AGENT_APPROVED_LABEL, removeLabel, labelledByBot, blockedLabel, syncLabel } = require('./label-pr.js');
-const { PENDING_MERGE_QUEUE_LABEL } = require('./queue/queue-label.js');
+const { BLOCKED_LABEL, CHANGES_REQUESTED_LABEL, PENDING_APPROVAL_LABEL, removeLabel, labelledByBot, blockedLabel, syncLabel } = require('./label-pr.js');
 const { REVIEWS, writerReviews, changesRequested } = require('./sync-project-status.js');
 const { syncUnblocked, UNBLOCKED_CONTEXT } = require('../blocked/blocked.js');
 
@@ -7,8 +6,8 @@ const CONFLICTS_LABEL = blockedLabel('conflicts', 'Merge conflicts with the base
 const CHECKS_LABEL = blockedLabel('checks', 'A required check failed');
 const DEPENDENCIES_LABEL = blockedLabel('dependencies', 'Open dependencies');
 const STATE_LABELS = [CHECKS_LABEL, CONFLICTS_LABEL, CHANGES_REQUESTED_LABEL, PENDING_APPROVAL_LABEL].map(({ name }) => name);
-/** Labels cleared when a PR closes. approved:agent and pending:merge-queue are no state labels for the requeue and recheck rules. */
-const CLOSED_CLEARED_LABELS = [...STATE_LABELS, AGENT_APPROVED_LABEL.name, PENDING_MERGE_QUEUE_LABEL.name];
+/** Labels cleared when a PR closes: the state labels and every pending:* label. pending:merge-queue is no state label for the requeue and recheck rules. approved:agent stays. */
+const clearedOnClose = (name) => STATE_LABELS.includes(name) || name.startsWith('pending:');
 const MERGEABLE_ATTEMPTS = 5;
 const MERGEABLE_DELAY_MS = 3000;
 const FAILED_CONCLUSIONS = ['failure', 'timed_out'];
@@ -82,9 +81,9 @@ async function labelConflicts({ github, removeClient = github, context, core, sy
 
 async function clearStateLabels({ removeClient, context, core }) {
   const { number, labels } = context.payload.pull_request;
-  for (const { name } of labels.filter(({ name }) => CLOSED_CLEARED_LABELS.includes(name))) {
+  for (const { name } of labels.filter(({ name }) => clearedOnClose(name))) {
     await removeLabel(removeClient, core, { ...context.repo, issue_number: number }, name);
   }
 }
 
-module.exports = { labelConflicts, clearStateLabels, CONFLICTS_LABEL, STATE_LABELS, CLOSED_CLEARED_LABELS, DEPENDENCIES_LABEL, fetchPr, requiredCheckFailed, clearsBlock };
+module.exports = { labelConflicts, clearStateLabels, CONFLICTS_LABEL, STATE_LABELS, clearedOnClose, DEPENDENCIES_LABEL, fetchPr, requiredCheckFailed, clearsBlock };

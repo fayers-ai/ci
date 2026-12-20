@@ -54,8 +54,8 @@ test('finds recently closed PRs that kept a state label or are not done on the b
   assert.deepEqual(await find({ prs: prs.slice(1), boards: { 2: 'REVIEW', 3: 'DONE', 4: 'DONE' } }), { numbers: [2], recheck: 'false' });
 });
 
-test('finds a closed PR that kept only approved:agent, without rechecking dependents', async () => {
-  assert.deepEqual(await find({ prs: [closedPr(1, { labels: ['approved:agent'] })], project: false }), { numbers: [1], recheck: 'false' });
+test('finds a closed PR that kept only a pending label, without rechecking dependents', async () => {
+  assert.deepEqual(await find({ prs: [closedPr(1, { labels: ['pending:other'] })], project: false }), { numbers: [1], recheck: 'false' });
 });
 
 test('skips PRs closed before the sweep window and release PRs', async () => {
@@ -125,4 +125,8 @@ test('the org token is minted only for a closed or reopened event, or a sweep th
   assert.equal(dependencyToken({ ...inputs, eventAction: 'reopened' }), 'org');
   assert.equal(dependencyToken({ ...inputs, eventAction: 'opened' }), 'automation');
   assert.equal(dependencyToken({ ...inputs, dependenciesToken: '', eventAction: 'closed' }), 'automation');
+});
+
+test('a closed PR that kept only approved:agent is done', async () => {
+  assert.deepEqual(await find({ prs: [closedPr(1, { labels: ['approved:agent'] })], project: false }), { numbers: [], recheck: 'false' });
 });
