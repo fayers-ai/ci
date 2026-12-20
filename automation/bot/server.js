@@ -107,7 +107,7 @@ const createLimit = (max) => {
 /**
  * Holds the events that arrive while `recover`'s `load` reads the events missed before this start, then queues the
  * missed ones oldest first, then the held ones in arrival order. A missed event that also arrived live is queued once.
- * A failed `load` is logged and the held events still run.
+ * A failed `load` is logged, the held events still run, and the result's `ok` is false.
  */
 const createHold = (acceptNow, log) => {
   let held;
@@ -115,9 +115,11 @@ const createHold = (acceptNow, log) => {
   const replay = async (load) => {
     held = [];
     let missed = [];
+    let ok = true;
     try {
       missed = await load();
     } catch (error) {
+      ok = false;
       log(`recovery failed: ${error.message}`);
     }
     const live = held;
@@ -125,7 +127,7 @@ const createHold = (acceptNow, log) => {
     const liveIds = new Set(live.map((event) => event.deliveryId));
     const replayed = missed.filter((event) => !liveIds.has(event.deliveryId));
     for (const event of [...replayed, ...live]) acceptNow(event);
-    return { replayed: replayed.length, held: live.length };
+    return { ok, replayed: replayed.length, held: live.length };
   };
   return {
     accept(event) {

@@ -31,18 +31,6 @@ const main = async () => {
   const startedAt = Date.now();
   await new Promise((resolve) => receiver.server.listen(config.port, resolve));
   log(`listening on ${config.port}${config.dryRun ? ' (dry run)' : ''}, repos: ${config.repos.join(', ') || 'none'}`);
-  if (!config.dryRun) {
-    const mark = createMark({ stateFile: config.stateFile, lookbackMs: config.recoverLookbackMs, startedAt });
-    const since = mark.since();
-    const { replayed, held } = await receiver.recover(() => missedEvents(tokenSource.appGet, since));
-    try {
-      mark.save();
-    } catch (error) {
-      log(`could not save the recovery mark: ${error.message}`);
-    }
-    log(`recovered ${replayed} missed deliveries since ${new Date(since).toISOString()}, then ${held} held`);
-  }
-
   const stop = async (signal) => {
     log(`${signal}: draining`);
     const timeout = new Promise((resolve) => setTimeout(resolve, config.shutdownMs, 'timeout').unref());
@@ -52,6 +40,18 @@ const main = async () => {
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
+  if (!config.dryRun) {
+    const mark = createMark({ stateFile: config.stateFile, lookbackMs: config.recoverLookbackMs, startedAt });
+    const since = mark.since();
+    const { ok, replayed, held } = await receiver.recover(() => missedEvents(tokenSource.appGet, since));
+    try {
+      // A failed recovery keeps the old mark, so the next start reads the same deliveries again.
+      if (ok) mark.save();
+    } catch (error) {
+      log(`could not save the recovery mark: ${error.message}`);
+    }
+    log(`recovered ${replayed} missed deliveries since ${new Date(since).toISOString()}, then ${held} held`);
+  }
 };
 
 main().catch((error) => {

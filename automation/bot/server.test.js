@@ -206,7 +206,7 @@ test('recover holds live events while it loads the missed ones, then queues the 
   assert.equal(await (await post(url, JSON.stringify(payload), { 'x-github-delivery': 'missed-b' })).text(), 'held');
   assert.deepEqual(jobs, []);
   release([event('missed-a', 8), event('missed-b', 7)]);
-  assert.deepEqual(await recovering, { replayed: 1, held: 2 });
+  assert.deepEqual(await recovering, { ok: true, replayed: 1, held: 2 });
   await receiver.shutdown();
   assert.deepEqual(jobs.map((job) => job.deliveryId), ['missed-a', 'live', 'missed-b']);
 });
@@ -217,7 +217,7 @@ test('a failed recovery is logged and the held events still run', async () => {
   const recovering = receiver.recover(() => new Promise((_, reject) => (fail = reject)));
   assert.equal(await (await post(url, JSON.stringify(payload))).text(), 'held');
   fail(new Error('GET /app/hook/deliveries 401: Bad credentials'));
-  assert.deepEqual(await recovering, { replayed: 0, held: 1 });
+  assert.deepEqual(await recovering, { ok: false, replayed: 0, held: 1 });
   await receiver.shutdown();
   assert.deepEqual(jobs.map((job) => job.deliveryId), ['d-1']);
   assert.deepEqual(logs, ['recovery failed: GET /app/hook/deliveries 401: Bad credentials']);
