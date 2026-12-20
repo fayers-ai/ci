@@ -62,3 +62,15 @@ test('forRepo retries a server or network error twice, fails at once on a client
   await assert.rejects(tokens.forRepo('o/a'), /access_tokens 503/);
   assert.equal(await tokens.forRepo('o/a'), 't1');
 });
+
+test('appGet keeps an id past 2^53 exact, leaves one inside a string alone, and gives the next page path', async () => {
+  const text = '[{"id":3860698010482638999,"guid":"g","body":"{\\"id\\": 3860698010482638999}","repository_id":42}]';
+  const headers = { get: (name) => (name === 'link' ? '<https://api.github.com/app/hook/deliveries?per_page=100&cursor=abc>; rel="next"' : null) };
+  const fetch = async () => ({ ok: true, status: 200, text: async () => text, headers });
+  const tokens = createTokenSource({ appId: '42', privateKey, fetch, delay: async () => {} });
+  const { data, next } = await tokens.appGet('/app/hook/deliveries?per_page=100');
+  assert.equal(data[0].id, '3860698010482638999');
+  assert.equal(data[0].body, '{"id": 3860698010482638999}');
+  assert.equal(data[0].repository_id, 42);
+  assert.equal(next, '/app/hook/deliveries?per_page=100&cursor=abc');
+});
