@@ -5,8 +5,6 @@ const { THREADS_FIELDS, hasUnresolvedThreads } = require('./threads/threads.js')
 // Re-derive these IDs with: gh project field-list 1 --owner fayers-ai --format json
 const PROJECT_ID = 'PVT_kwDOFaWrSc4Bt8Y6';
 const STATUS_FIELD_ID = 'PVTSSF_lADOFaWrSc4Bt8Y6zhsDQ8w';
-const START_DATE_FIELD_ID = 'PVTF_lADOFaWrSc4Bt8Y6zhtn3tI';
-const TARGET_DATE_FIELD_ID = 'PVTF_lADOFaWrSc4Bt8Y6zhtn3tM';
 // Org issue fields of the same names. Re-derive these IDs with: gh api graphql -f query='{organization(login:"fayers-ai"){issueFields(first:20){nodes{... on IssueFieldDate{databaseId name}}}}}'
 const ISSUE_START_DATE_FIELD_ID = 50651159;
 const ISSUE_TARGET_DATE_FIELD_ID = 50651160;
@@ -63,8 +61,7 @@ function resolveStatus(pr, requirementsMet, threadsBypassed = false) {
   return isApproved(pr, requirementsMet) ? STATUS_OPTION.APPROVED : STATUS_OPTION.REVIEW;
 }
 
-const DATE_VALUE = '{ ... on ProjectV2ItemFieldDateValue { date } }';
-const PROJECT_ITEM_FIELDS = `projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } startDate: fieldValueByName(name: "Start date") ${DATE_VALUE} targetDate: fieldValueByName(name: "Target date") ${DATE_VALUE} } }`;
+const PROJECT_ITEM_FIELDS = `projectItems(first: 20) { nodes { id project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } } }`;
 
 const PR_FIELDS = `id number state isDraft isInMergeQueue reviewDecision ${REVIEWS} headRefName headRefOid ${THREADS_FIELDS} labels(first: 50) { nodes { name } } closingIssuesReferences(first: 10) { nodes { id number repository { name owner { login } } state ${PROJECT_ITEM_FIELDS} } }`;
 
@@ -130,35 +127,9 @@ async function setIssueDate(github, { owner, repo, number }, fieldId) {
   });
 }
 
-async function setDate(github, target, fieldId, key, issueFieldId) {
-  const item = projectItem(target);
-  if (item?.[key]?.date) {
-    return;
-  }
-  const itemId = item?.id ?? await addToProject(github, target.id);
-
-  await github.graphql(
-    `mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $date: Date!) {
-      updateProjectV2ItemFieldValue(
-        input: {
-          projectId: $projectId
-          itemId: $itemId
-          fieldId: $fieldId
-          value: { date: $date }
-        }
-      ) {
-        projectV2Item { id }
-      }
-    }`,
-    { projectId: PROJECT_ID, itemId, fieldId, date: today() }
-  );
-  if (target.issue) {
-    await setIssueDate(github, target.issue, issueFieldId);
-  }
-}
-
-const setStartDate = (github, target) => setDate(github, target, START_DATE_FIELD_ID, 'startDate', ISSUE_START_DATE_FIELD_ID);
-const setTargetDate = (github, target) => setDate(github, target, TARGET_DATE_FIELD_ID, 'targetDate', ISSUE_TARGET_DATE_FIELD_ID);
+/** Sets the issue's Start date or Target date issue field to today, unless it already has a value. */
+const setStartDate = (github, target) => setIssueDate(github, target.issue, ISSUE_START_DATE_FIELD_ID);
+const setTargetDate = (github, target) => setIssueDate(github, target.issue, ISSUE_TARGET_DATE_FIELD_ID);
 
 async function findPullRequest(github, { payload, repo }) {
   if (payload.issue) {
@@ -363,4 +334,4 @@ async function sync({ github, context, core }) {
   await syncPr(github, context.repo, pr, core);
 }
 
-module.exports = { PROJECT_ID, STATUS_FIELD_ID, START_DATE_FIELD_ID, TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, listOpen, PR_FIELDS, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, hasOwnerApproval, resolveStatus, setStatus, sync };
+module.exports = { PROJECT_ID, STATUS_FIELD_ID, ISSUE_START_DATE_FIELD_ID, ISSUE_TARGET_DATE_FIELD_ID, STATUS_OPTION, PROJECT_ITEM_FIELDS, findPullRequest, findPr, isReleasePr, fetchPr, listOpen, PR_FIELDS, isBlocked, REVIEWS, CODEOWNER_REVIEW_CONTEXT, writerReviews, changesRequested, hasReviewRequirements, hasOwnerApproval, resolveStatus, setStatus, sync };
