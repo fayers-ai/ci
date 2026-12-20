@@ -288,7 +288,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' }}
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: &macos-timeout 30
     permissions: *permissions
     env: *env
     steps: *steps
@@ -298,7 +298,7 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && github.head_ref != 'release-please--branches--main' && needs.plan.outputs.macos != 'false' && inputs.macos-test != '' && inputs.macos-shards > 1 }}
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: *macos-timeout
     permissions: *permissions
     env: *env
     strategy:
@@ -335,6 +335,7 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MACOS_TIMEOUT: *macos-timeout
           RESULTS: ${{ needs.upgrade-smoke-macos.result }} ${{ needs.upgrade-smoke-macos-shards.result }}
         run: |
           failed=
@@ -349,15 +350,13 @@ jobs:
             if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
               gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq '.commits[].commit.message | split("\n")[0]' | grep -q '^chore(main): release' && release=true
             fi
-            if [ "$release" = false ]; then
-              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate --jq '.jobs[] | select(.name | contains("upgrade-smoke (macos-latest shard")) | [.conclusion, .runner_name, (.steps | length)] | @tsv' > "$RUNNER_TEMP/macos-jobs"
-              if [ ! -s "$RUNNER_TEMP/macos-jobs" ] || ! awk -F '\t' '$1 != "success" && $1 != "skipped" && !($1 == "cancelled" && $2 == "" && $3 == 0) { bad = 1 } END { exit bad }' "$RUNNER_TEMP/macos-jobs"; then
-                echo "::error::A macOS job ended as cancelled after it got a runner, or the jobs were not found"
-                exit 1
-              fi
-              echo "::warning::GitHub gave a macOS job no runner, so it did not run"
-              exit 0
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate --jq '.jobs[] | select(.name | contains("upgrade-smoke (macos-latest shard")) | [.conclusion, .runner_name, (.steps | length), (if .started_at and .completed_at then (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) else 0 end)] | @tsv' > "$RUNNER_TEMP/macos-jobs"
+            if [ ! -s "$RUNNER_TEMP/macos-jobs" ] || ! awk -F '\t' -v limit="$(( (MACOS_TIMEOUT - 1) * 60 ))" -v release="$release" '$1 != "success" && $1 != "skipped" && !($1 == "cancelled" && (($2 == "" && $3 == 0) ? release == "false" : $4 < limit)) { bad = 1 } END { exit bad }' "$RUNNER_TEMP/macos-jobs"; then
+              echo "::error::A macOS job ended as cancelled after it got a runner and ran to its timeout, or in a release merge group got no runner, or the jobs were not found"
+              exit 1
             fi
+            echo "::warning::A macOS job was cancelled before its timeout, as GitHub gave it no runner or took it away"
+            exit 0
           fi
           echo "::error::A macOS job ended as $failed"
           exit 1
