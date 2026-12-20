@@ -165,3 +165,10 @@ test('toPipelineArgs takes thread resolves, unresolves and replies, except the b
   assert.equal(args('pull_request_review_comment', 'edited'), undefined);
   assert.equal(args('pull_request_review_comment', 'created', 'fayers-ai-bot[bot]'), undefined);
 });
+
+test('toPipelineArgs takes a finished Copilot review run as a review workflow event of its PR', () => {
+  const run = { name: 'Running Copilot Code Review', path: 'dynamic/agents/copilot-pull-request-reviewer', event: 'dynamic', conclusion: 'success', head_sha: 'abc', pull_requests: [{ number: 5 }] };
+  const args = toPipelineArgs('workflow_run', { action: 'completed', workflow_run: run });
+  assert.deepEqual(args.inputs, { eventName: 'workflow_run', eventAction: 'completed', prNumber: '5' });
+  assert.equal(toPipelineArgs('workflow_run', { action: 'requested', workflow_run: run }), undefined);
+});

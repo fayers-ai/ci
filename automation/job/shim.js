@@ -125,7 +125,7 @@ const jobArgs = ({ deliveryId, eventName, payload, inputs }, { tokens, config, g
  * saves the event to RUNNER_TEMP for `apply`, so it runs inside `withJobEnv`.
  */
 const relayJob = async ({ eventName, payload, inputs }, { github, log }) => {
-  if (eventName !== 'workflow_run') return inputs;
+  if (eventName !== 'workflow_run' || inputs.eventAction !== 'reconcile') return inputs;
   const outputs = {};
   const core = { ...createCore(log), setOutput: (name, value) => Object.assign(outputs, { [name]: value }) };
   const [owner, repo] = payload.repository.full_name.split('/');

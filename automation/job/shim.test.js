@@ -122,3 +122,9 @@ test('relayJob turns a CI run into the live reconcile event of its PR and skips 
   const other = { eventName: 'issues', payload: {}, inputs: { prNumber: '' } };
   assert.equal(await relayJob(other, { github: github([]), log: () => {} }), other.inputs);
 });
+
+test('relayJob passes a Copilot review run through without a relay', async () => {
+  const { relayJob } = require('./shim.js');
+  const job = { eventName: 'workflow_run', payload: { workflow_run: { name: 'Running Copilot Code Review' } }, inputs: { eventName: 'workflow_run', eventAction: 'completed', prNumber: '5' } };
+  assert.equal(await relayJob(job, { github: {}, log: () => {} }), job.inputs);
+});
