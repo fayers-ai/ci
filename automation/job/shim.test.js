@@ -20,6 +20,8 @@ test('readConfig reads the settings with their defaults and fails on a missing r
     dryRun: false,
     shutdownMs: 25000,
     jobs: 4,
+    stateFile: '',
+    recoverLookbackMs: 900000,
   });
   assert.equal(Object.isFrozen(config), true);
   assert.deepEqual(readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: 'True' }).repos, []);
@@ -30,6 +32,8 @@ test('readConfig reads the settings with their defaults and fails on a missing r
   assert.throws(() => readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', PORT: 'x' }), /PORT/);
   assert.throws(() => readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', JOBS: '0' }), /JOBS must be at least 1/);
   assert.equal(readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', JOBS: '2' }).jobs, 2);
+  assert.equal(readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', STATE_FILE: '/data/mark' }).stateFile, '/data/mark');
+  assert.throws(() => readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: '1', RECOVER_LOOKBACK_MS: '15m' }), /RECOVER_LOOKBACK_MS/);
 });
 
 test('withJobEnv gives each job its own temp folder, even when jobs overlap, and removes it after', async () => {

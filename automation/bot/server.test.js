@@ -195,3 +195,30 @@ test('a burst of mergeable events on one PR runs once, with the steps of every e
   assert.equal(logs.length, 1);
   assert.match(logs[0], /^dry run b o\/r#pr-7 pull_request\|live: .*Label breaking PR.*Label conflicting PR/);
 });
+
+test('recover holds live events while it loads the missed ones, then queues the missed ones first and a live repeat of one once', async () => {
+  const { receiver, url, jobs } = await start({ repos: ['o/r'], dryRun: false });
+  const event = (deliveryId, number) => ({ eventName: 'pull_request', deliveryId, payload: { ...payload, number, pull_request: { number } } });
+  let release;
+  const loaded = new Promise((resolve) => (release = resolve));
+  const recovering = receiver.recover(() => loaded);
+  assert.equal(await (await post(url, JSON.stringify({ ...payload, number: 9, pull_request: { number: 9 } }), { 'x-github-delivery': 'live' })).text(), 'held');
+  assert.equal(await (await post(url, JSON.stringify(payload), { 'x-github-delivery': 'missed-b' })).text(), 'held');
+  assert.deepEqual(jobs, []);
+  release([event('missed-a', 8), event('missed-b', 7)]);
+  assert.deepEqual(await recovering, { replayed: 1, held: 2 });
+  await receiver.shutdown();
+  assert.deepEqual(jobs.map((job) => job.deliveryId), ['missed-a', 'live', 'missed-b']);
+});
+
+test('a failed recovery is logged and the held events still run', async () => {
+  const { receiver, url, jobs, logs } = await start({ repos: ['o/r'], dryRun: false });
+  let fail;
+  const recovering = receiver.recover(() => new Promise((_, reject) => (fail = reject)));
+  assert.equal(await (await post(url, JSON.stringify(payload))).text(), 'held');
+  fail(new Error('GET /app/hook/deliveries 401: Bad credentials'));
+  assert.deepEqual(await recovering, { replayed: 0, held: 1 });
+  await receiver.shutdown();
+  assert.deepEqual(jobs.map((job) => job.deliveryId), ['d-1']);
+  assert.deepEqual(logs, ['recovery failed: GET /app/hook/deliveries 401: Bad credentials']);
+});

@@ -58,7 +58,7 @@ test('forOwner mints one token for every repo of the owner, apart from the repo 
 test('forRepo retries a server or network error twice, fails at once on a client error, and keeps no failed mint', async () => {
   const github = fakeGitHub([reply(502, {}), new Error('reset'), reply(401, { message: 'Bad credentials' }), reply(503, {}), reply(503, {}), reply(503, {})]);
   const tokens = source(github, { now: 0 });
-  await assert.rejects(tokens.forRepo('o/a'), /token mint 401: Bad credentials/);
-  await assert.rejects(tokens.forRepo('o/a'), /token mint 503/);
+  await assert.rejects(tokens.forRepo('o/a'), /access_tokens 401: Bad credentials/);
+  await assert.rejects(tokens.forRepo('o/a'), /access_tokens 503/);
   assert.equal(await tokens.forRepo('o/a'), 't1');
 });

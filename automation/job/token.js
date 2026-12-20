@@ -5,6 +5,18 @@ const API = 'https://api.github.com';
 const RETRY_DELAYS_MS = [1000, 3000];
 const EXPIRY_MARGIN_MS = 5 * 60_000;
 
+/** The path of the `rel="next"` page of a `Link` header, or undefined on the last page. */
+const nextPath = (link) => {
+  const url = link?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
+  return url?.slice(API.length);
+};
+
+const fail = async (method, path, res) => {
+  if (res.error) throw res.error;
+  const { message } = await res.json().catch(() => ({}));
+  throw new Error(`${method} ${path.split('?')[0]} ${res.status}: ${message ?? ''}`);
+};
+
 const base64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 const appJwt = (appId, privateKey, nowMs) => {
@@ -24,16 +36,11 @@ const createTokenSource = ({ appId, privateKey, fetch = globalThis.fetch, now = 
       body: body && JSON.stringify(body),
     }).catch((error) => ({ error }));
 
-  const call = async (method, path, body) => {
+  const call = async (method, path, body, { withLink = false } = {}) => {
     for (let attempt = 0; ; attempt += 1) {
       const res = await send(method, path, body);
-      if (res.ok) return res.json();
-      const retry = attempt < RETRY_DELAYS_MS.length && (res.error || res.status >= 500);
-      if (!retry) {
-        if (res.error) throw res.error;
-        const { message } = await res.json().catch(() => ({}));
-        throw new Error(`token mint ${res.status}: ${message ?? ''}`);
-      }
+      if (res.ok) return withLink ? { data: await res.json(), next: nextPath(res.headers?.get('link')) } : res.json();
+      if (attempt >= RETRY_DELAYS_MS.length || !(res.error || res.status >= 500)) return fail(method, path, res);
       await delay(RETRY_DELAYS_MS[attempt]);
     }
   };
@@ -70,6 +77,8 @@ const createTokenSource = ({ appId, privateKey, fetch = globalThis.fetch, now = 
     forRepo: (fullName) => cached(fullName.toLowerCase(), fullName, { repositories: [fullName.split('/')[1]] }),
     /** A token for every repo of the installation of this repo's owner. */
     forOwner: (fullName) => cached(ownerOf(fullName), fullName),
+    /** A GET as the App itself, with the path of the next page when the result has one. */
+    appGet: (path) => call('GET', path, undefined, { withLink: true }),
   };
 };
 

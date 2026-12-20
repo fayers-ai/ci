@@ -3,6 +3,7 @@ const { createReceiver } = require('./server.js');
 const { readConfig, applyProcessEnv, withJobEnv, jobArgs, jobTokens, relayJob } = require('../job/shim.js');
 const { createTokenSource } = require('../job/token.js');
 const { createSwitch, readVariable } = require('../job/switch.js');
+const { missedEvents, createMark } = require('./recover.js');
 
 const log = (line) => console.log(line);
 
@@ -27,7 +28,20 @@ const main = async () => {
 
   const isLive = config.dryRun ? async () => false : createSwitch({ read: readVariable(async (fullName) => getOctokit(await tokenSource.forRepo(fullName))) });
   const receiver = createReceiver({ config, runJob, isLive, log });
-  receiver.server.listen(config.port, () => log(`listening on ${config.port}${config.dryRun ? ' (dry run)' : ''}, repos: ${config.repos.join(', ') || 'none'}`));
+  const startedAt = Date.now();
+  await new Promise((resolve) => receiver.server.listen(config.port, resolve));
+  log(`listening on ${config.port}${config.dryRun ? ' (dry run)' : ''}, repos: ${config.repos.join(', ') || 'none'}`);
+  if (!config.dryRun) {
+    const mark = createMark({ stateFile: config.stateFile, lookbackMs: config.recoverLookbackMs, startedAt });
+    const since = mark.since();
+    const { replayed, held } = await receiver.recover(() => missedEvents(tokenSource.appGet, since));
+    try {
+      mark.save();
+    } catch (error) {
+      log(`could not save the recovery mark: ${error.message}`);
+    }
+    log(`recovered ${replayed} missed deliveries since ${new Date(since).toISOString()}, then ${held} held`);
+  }
 
   const stop = async (signal) => {
     log(`${signal}: draining`);
