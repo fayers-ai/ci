@@ -11,6 +11,9 @@ const nextPath = (link) => {
   return url?.slice(API.length);
 };
 
+/** Parses JSON with each `id` past 2^53, such as a webhook delivery id, kept as a string, since a number would round it. */
+const parseExact = (text) => JSON.parse(text.replace(/(?<!\\)"id":\s*(\d{16,})/g, '"id":"$1"'));
+
 const fail = async (method, path, res) => {
   if (res.error) throw res.error;
   const { message } = await res.json().catch(() => ({}));
@@ -39,7 +42,7 @@ const createTokenSource = ({ appId, privateKey, fetch = globalThis.fetch, now = 
   const call = async (method, path, body, { withLink = false } = {}) => {
     for (let attempt = 0; ; attempt += 1) {
       const res = await send(method, path, body);
-      if (res.ok) return withLink ? { data: await res.json(), next: nextPath(res.headers?.get('link')) } : res.json();
+      if (res.ok) return withLink ? { data: parseExact(await res.text()), next: nextPath(res.headers?.get('link')) } : res.json();
       if (attempt >= RETRY_DELAYS_MS.length || !(res.error || res.status >= 500)) return fail(method, path, res);
       await delay(RETRY_DELAYS_MS[attempt]);
     }
