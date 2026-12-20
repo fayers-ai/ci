@@ -104,6 +104,56 @@ const createLimit = (max) => {
   return limit;
 };
 
+/**
+ * Holds the events that arrive while `recover`'s `load` reads the events missed before this start, then queues the
+ * missed ones oldest first, then the held ones in arrival order. A missed event that also arrived live is queued once.
+ * A failed `load` is logged, the held events still run, and the result's `ok` is false.
+ */
+const createHold = (acceptNow, log) => {
+  let held;
+  let recovering = Promise.resolve();
+  const replay = async (load) => {
+    held = [];
+    let missed = [];
+    let ok = true;
+    try {
+      missed = await load();
+    } catch (error) {
+      ok = false;
+      log(`recovery failed: ${error.message}`);
+    }
+    const live = held;
+    held = undefined;
+    const liveIds = new Set(live.map((event) => event.deliveryId));
+    const replayed = missed.filter((event) => !liveIds.has(event.deliveryId));
+    for (const event of [...replayed, ...live]) acceptNow(event);
+    return { ok, replayed: replayed.length, held: live.length };
+  };
+  return {
+    accept(event) {
+      if (!held) return acceptNow(event);
+      held.push(event);
+      return 'held';
+    },
+    recover(load) {
+      recovering = replay(load);
+      return recovering;
+    },
+    done: () => recovering,
+  };
+};
+
+/** Answers a request with the `[status, text]` that `route` gives, or the status of its `HttpError`, else 500. */
+const respond = (route, log) => (req, res) => {
+  route(req).then(
+    ([status, text]) => res.writeHead(status, { 'content-type': 'text/plain' }).end(text),
+    (error) => {
+      if (!(error instanceof HttpError)) log(`request failed: ${error.message}`);
+      res.writeHead(error.status ?? 500, { 'content-type': 'text/plain', connection: 'close' }).end(error.status ? error.message : 'error');
+    },
+  );
+};
+
 const dryRunInputs = (inputs, config) => ({ ...inputs, githubToken: 'dry-run', automationToken: 'dry-run', dependenciesToken: '', project: config.project, closedPrs: '' });
 
 /**
@@ -125,7 +175,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
 
   const merger = createMerger((job) => plan({ ...job, inputs: dryRunInputs(job.inputs, config) }, withExtraSteps(job.extraSteps)));
 
-  const accept = ({ eventName, deliveryId, payload }) => {
+  const acceptNow = ({ eventName, deliveryId, payload }) => {
     const args = toPipelineArgs(eventName, payload);
     if (!args) return 'ignored';
     if (!enabled.has(String(payload.repository?.full_name).toLowerCase())) return 'not enabled';
@@ -137,6 +187,9 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
     return status;
   };
 
+  const hold = createHold(acceptNow, log);
+  const accept = hold.accept;
+
   const route = async (req) => {
     const path = new URL(req.url, 'http://receiver').pathname;
     if (path === '/healthz' && req.method === 'GET') return [200, 'ok'];
@@ -146,22 +199,16 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
     return [202, accept(parseEvent(req, await read(req), config.webhookSecret))];
   };
 
-  const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, (req, res) => {
-    route(req).then(
-      ([status, text]) => res.writeHead(status, { 'content-type': 'text/plain' }).end(text),
-      (error) => {
-        if (!(error instanceof HttpError)) log(`request failed: ${error.message}`);
-        res.writeHead(error.status ?? 500, { 'content-type': 'text/plain', connection: 'close' }).end(error.status ? error.message : 'error');
-      },
-    );
-  });
+  const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, respond(route, log));
 
   return {
     server,
     draining: () => draining,
+    recover: hold.recover,
     /** Stops new events, closes the server and waits for every queued job. */
     async shutdown() {
       draining = true;
+      await hold.done();
       const closed = new Promise((resolve) => server.close(resolve));
       server.closeIdleConnections();
       await closed;
