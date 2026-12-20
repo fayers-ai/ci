@@ -4,8 +4,8 @@ const { run } = require('./sync.js');
 
 const REGISTRY = { owner: 'acme', repos: [{ repo: 'tool', package: 'tool-pkg' }] };
 const hash = (n) => n.toString(16).padStart(16, '0');
-const row = (n, { seen = ['2026-12-10T00:00:00Z'], title = `Problem ${n}`, flags = '["Breaks feature"]', ...rest } = {}) => ({
-  hash: hash(n), installs: seen.length, first_seen: seen[0], seen, package: 'tool-pkg', component: 'update', flags, title, ...rest,
+const row = (n, { seen = ['2026-12-10T00:00:00Z'], component = `update${n}`, kind = 'Breaks feature', ...rest } = {}) => ({
+  hash: hash(n), installs: seen.length, first_seen: seen[0], seen, repo: 'acme/tool', component, kind, ...rest,
 });
 const issue = (number, n, createdAt, { labels = [], pull_request, state = 'open' } = {}) => ({
   number, state, created_at: createdAt, body: `<!-- sighting:${hash(n)} -->\nText`, labels: labels.map((name) => ({ name })), ...(pull_request && { pull_request }),
@@ -40,24 +40,23 @@ test('a from-telemetry issue counts every install of the window', async () => {
   assert.deepEqual(calls[0].args.slice(-2), ['--times-seen', '2']);
 });
 
-test('an unmatched sighting files an issue with a neutralised title, the marker and the flags', async () => {
-  const { calls } = await sync([row(1, { title: '@octocat  see #12\n[x](http://e) `y`', flags: '["Slow","Breaks feature"]' })]);
-  assert.deepEqual(calls[0].args, ['issue', 'create', '-R', 'acme/tool', '--title=octocat see 12 x (http://e) y', '--body-file', '-', '--label', 'from-telemetry', '--flag', 'Breaks feature', '--flag', 'Slow', '--times-seen', '1', '--effort-flag', 'Open design']);
+test('an unmatched sighting files an issue with a kind title, the marker and the kind flag', async () => {
+  const { calls } = await sync([row(1, { kind: 'Slow', component: 'update' })]);
+  assert.deepEqual(calls[0].args, ['issue', 'create', '-R', 'acme/tool', '--title=Slow: update', '--body-file', '-', '--label', 'from-telemetry', '--flag', 'Slow', '--times-seen', '1', '--effort-flag', 'Open design']);
   assert.match(calls[0].input, /^<!-- sighting:0000000000000001 -->\n/);
   assert.match(calls[0].input, /Component: `update`/);
 });
 
-test('a run files at most 5 issues, the most seen first, and files no flags as --no-flags', async () => {
-  const rows = Array.from({ length: 7 }, (_, i) => row(i + 1, { flags: '[]', seen: Array(i + 1).fill('2026-12-10T00:00:00Z') }));
+test('a run files at most 5 issues, the most seen first', async () => {
+  const rows = Array.from({ length: 7 }, (_, i) => row(i + 1, { seen: Array(i + 1).fill('2026-12-10T00:00:00Z') }));
   const { calls } = await sync(rows);
   assert.deepEqual(calls.map(({ args }) => args[args.indexOf('--times-seen') + 1]), ['7', '6', '5', '4', '3']);
-  assert.ok(calls.every(({ args }) => args.includes('--no-flags')));
 });
 
-test('rows that fail validation are skipped with a warning', async () => {
-  const rows = [row(1, { hash: 'ABC' }), row(2, { package: 'other' }), row(3, { flags: '["Bad Flag"]' }), row(4, { component: 'a b' }), row(5, { seen: [] }), row(6)];
+test('rows with an invalid field are skipped with one warning', async () => {
+  const rows = [row(1, { hash: 'ABC' }), row(2, { repo: 'other/tool' }), row(3, { repo: 'acme/unknown' }), row(4, { component: 'a b' }), row(5, { seen: [] }), row(6)];
   const { calls, lines } = await sync(rows);
-  assert.deepEqual(calls.map(({ args }) => args.find((arg) => arg.startsWith('--title='))), ['--title=Problem 6']);
+  assert.deepEqual(calls.map(({ args }) => args.find((arg) => arg.startsWith('--title='))), ['--title=Breaks feature: update6']);
   assert.ok(lines.some((line) => line.startsWith('::warning::') && line.includes('5 ')));
 });
 
@@ -69,16 +68,28 @@ test('a sighting whose marker is on a closed issue is skipped, and an open dupli
   assert.deepEqual(calls.map(({ args }) => args[1]), ['score']);
 });
 
-test('a row with flags but no kind flag is skipped with a warning', async () => {
-  const { calls, lines } = await sync([row(1, { flags: '["Rarely used"]' })]);
+test('a row with an unknown kind is skipped with a warning', async () => {
+  const { calls, lines } = await sync([row(1, { kind: 'Made up' })]);
   assert.deepEqual(calls, []);
-  assert.ok(lines.some((line) => line.startsWith('::warning::') && line.includes('no kind flag')));
+  assert.ok(lines.some((line) => line.startsWith('::warning::') && line.includes('unknown kind')));
 });
 
-test('a row with an unknown flag is skipped with a warning', async () => {
-  const { calls, lines } = await sync([row(1, { flags: '["Harm","Made up"]' })]);
-  assert.deepEqual(calls, []);
-  assert.ok(lines.some((line) => line.startsWith('::warning::') && line.includes('unknown flag')));
+test('a newline in an unknown kind cannot forge a log line', async () => {
+  const { lines } = await sync([row(1, { kind: 'Bad\n::error::forged' })]);
+  const warning = lines.find((line) => line.includes('unknown kind'));
+  assert.ok(warning && !warning.includes('\n'));
+  assert.ok(!lines.some((line) => line.startsWith('::error::')));
+});
+
+test('a newline or percent escape in a hash cannot forge a log line', async () => {
+  const { lines } = await sync([row(1, { hash: 'ab\n::error::x%0A', kind: 'Bad' })]);
+  const warning = lines.find((line) => line.includes('unknown kind'));
+  assert.ok(warning && !warning.includes('\n') && !warning.includes('%0A'));
+});
+
+test('the repo matches the registry in any letter case', async () => {
+  const { calls } = await sync([row(1, { repo: 'Acme/Tool' })]);
+  assert.equal(calls[0].args[3], 'acme/tool');
 });
 
 test('--dry-run reads and logs but runs no fai-prompts command', async () => {
@@ -88,7 +99,7 @@ test('--dry-run reads and logs but runs no fai-prompts command', async () => {
 });
 
 test('a failed command does not stop the others, and the run fails after them', async () => {
-  const { calls, error } = await sync([row(1), row(2)], [], [], { fail: (args) => args.includes('--title=Problem 1') });
+  const { calls, error } = await sync([row(1), row(2)], [], [], { fail: (args) => args.includes('--title=Breaks feature: update1') });
   assert.equal(calls.length, 2);
-  assert.match(error.message, /Problem 1/);
+  assert.match(error.message, /update1/);
 });
