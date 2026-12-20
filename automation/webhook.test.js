@@ -75,9 +75,9 @@ test('queueKey groups the events of one PR, a check run by its PR or else its he
 
 test('coalesceToken tells apart events that differ in action, label, reviewer or check', () => {
   const tokens = [
-    coalesceToken('pull_request', { action: 'labeled', label: { name: 'a' } }),
-    coalesceToken('pull_request', { action: 'labeled', label: { name: 'b' } }),
     coalesceToken('pull_request', { action: 'unlabeled', label: { name: 'a' } }),
+    coalesceToken('pull_request', { action: 'unlabeled', label: { name: 'b' } }),
+    coalesceToken('pull_request', { action: 'dequeued', label: { name: 'a' } }),
     coalesceToken('pull_request', { action: 'review_requested', requested_reviewer: { login: 'x' } }),
     coalesceToken('pull_request', { action: 'review_requested', requested_team: { slug: 'x-team' } }),
     coalesceToken('check_run', { action: 'completed', check_run: { name: 'ci', conclusion: 'failure' } }),
@@ -179,4 +179,20 @@ test('a cancelled Copilot review run is skipped, and CI and Copilot runs of one 
   const ci = { action: 'completed', workflow_run: { name: 'CI', event: 'pull_request', conclusion: 'success', pull_requests: [{ number: 5 }] } };
   assert.notEqual(coalesceToken('workflow_run', copilot('success')), coalesceToken('workflow_run', ci));
   assert.equal(queueKey('workflow_run', { repository: { full_name: 'o/r' }, ...copilot('success') }), queueKey('workflow_run', { repository: { full_name: 'o/r' }, ...ci }));
+});
+
+test('the bot changing a label other than a tier label or blocked:conflicts is skipped, and the same change by a person is not', () => {
+  const label = (name, login) => toPipelineArgs('pull_request', { action: 'labeled', label: { name }, sender: { login, type: login.endsWith('[bot]') ? 'Bot' : 'User' }, pull_request: { number: 3 } });
+  assert.equal(label('ci', 'fayers-ai-bot[bot]'), undefined);
+  assert.equal(label('slightly yappy', 'fayers-ai-bot[bot]'), undefined);
+  assert.equal(label('review:human', 'fayers-ai-bot[bot]').inputs.eventAction, 'labeled');
+  assert.equal(label('blocked:conflicts', 'fayers-ai-bot[bot]').inputs.eventAction, 'labeled');
+  assert.equal(label('ci', 'alexfayers').inputs.eventAction, 'labeled');
+});
+
+test('mergeable PR actions share one coalesce token and the others keep their own', () => {
+  const token = (action, label) => coalesceToken('pull_request', { action, label: label && { name: label } });
+  assert.equal(token('labeled', 'a'), token('synchronize'));
+  assert.equal(token('opened'), token('edited'));
+  for (const action of ['closed', 'reopened', 'enqueued', 'dequeued', 'unlabeled']) assert.notEqual(token(action), token('synchronize'), action);
 });

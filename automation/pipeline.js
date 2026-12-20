@@ -128,6 +128,9 @@ const STEPS = [
   { name: 'Reopen the parent of a reopened issue and parents with an open sub-issue', client: 'automation', relay: false, continueOnError: true, always: true, when: withToken((args) => isEvent(args, 'schedule') || (isEvent(args, 'issues') && isAction(args, 'reopened'))), run: reopenParents },
 ];
 
+/** The steps with those named in `extra` forced to run, for a burst of events on one PR that runs once with the latest event: the steps the earlier events needed run too. */
+const withExtraSteps = (extra = [], steps = STEPS) => (extra.length ? steps.map((step) => (extra.includes(step.name) ? { ...step, when: () => true } : step)) : steps);
+
 /** The names of the steps that run for an event. */
 const plan = (args, steps = STEPS) => steps.filter((step) => step.when(args)).map((step) => step.name);
 
@@ -177,4 +180,4 @@ async function run({ context, core, exec, getOctokit, inputs, steps = STEPS, app
   if (failure) throw failure;
 }
 
-module.exports = { STEPS, plan, run, dependencyToken, usesDependenciesToken };
+module.exports = { STEPS, plan, run, withExtraSteps, dependencyToken, usesDependenciesToken };

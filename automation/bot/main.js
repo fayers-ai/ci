@@ -21,7 +21,7 @@ const main = async () => {
     const jobLog = (line) => log(`[${job.deliveryId}] ${line}`);
     await withJobEnv(async () => {
       const inputs = await relayJob(job, { github: getOctokit(tokens.githubToken), log: jobLog });
-      if (inputs) await pipeline.run(jobArgs({ ...job, inputs }, { tokens, config, getOctokit, log: jobLog }));
+      if (inputs) await pipeline.run({ ...jobArgs({ ...job, inputs }, { tokens, config, getOctokit, log: jobLog }), steps: pipeline.withExtraSteps(job.extraSteps) });
     });
   };
 

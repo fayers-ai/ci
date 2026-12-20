@@ -1,6 +1,6 @@
 const http = require('node:http');
 const { createQueue } = require('../queue.js');
-const { plan } = require('../pipeline.js');
+const { plan, withExtraSteps } = require('../pipeline.js');
 const { verifySignature, toPipelineArgs, queueKey, coalesceToken } = require('../webhook.js');
 
 /** GitHub caps a webhook payload at 25 MiB. */
@@ -55,6 +55,27 @@ const parseEvent = (req, raw, secret) => {
   }
 };
 
+/**
+ * Tracks the job waiting under each queue key and coalesce token. A job that replaces a waiting one carries the steps the
+ * replaced job would have run as `extraSteps`, so the run of the burst covers every event in it.
+ */
+const createMerger = (planOf) => {
+  const waiting = new Map();
+  return {
+    planOf,
+    add(id, job, coalesced) {
+      const replaced = coalesced ? waiting.get(id) : undefined;
+      const merged = { ...job, id, extraSteps: replaced ? planOf(replaced) : [] };
+      waiting.set(id, merged);
+      return merged;
+    },
+    take(job) {
+      if (waiting.get(job.id) === job) waiting.delete(job.id);
+      return job;
+    },
+  };
+};
+
 /** Runs at most `max` jobs at once, in arrival order. `drain` waits for every job started or waiting. */
 const createLimit = (max) => {
   const waiting = [];
@@ -99,8 +120,10 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
 
   const execute = async (job, key, token) => {
     if (!config.dryRun && (await isLive(job.payload.repository.full_name))) return limit(() => runJob(job));
-    log(`dry run ${job.deliveryId} ${key} ${token}: ${plan({ ...job, inputs: dryRunInputs(job.inputs, config) }).join(', ')}`);
+    log(`dry run ${job.deliveryId} ${key} ${token}: ${merger.planOf(job).join(', ')}`);
   };
+
+  const merger = createMerger((job) => plan({ ...job, inputs: dryRunInputs(job.inputs, config) }, withExtraSteps(job.extraSteps)));
 
   const accept = ({ eventName, deliveryId, payload }) => {
     const args = toPipelineArgs(eventName, payload);
@@ -109,8 +132,8 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
     const key = queueKey(eventName, payload);
     const token = coalesceToken(eventName, payload);
     const status = queue.isPending(key, token) ? 'coalesced' : 'queued';
-    const job = { deliveryId, ...args };
-    queue.add(key, () => execute(job, key, token), { coalesce: token }).catch((error) => log(`job ${deliveryId} ${key} failed: ${error.message}`));
+    const job = merger.add(`${key}\n${token}`, { deliveryId, ...args }, status === 'coalesced');
+    queue.add(key, () => execute(merger.take(job), key, token), { coalesce: token }).catch((error) => log(`job ${deliveryId} ${key} failed: ${error.message}`));
     return status;
   };
 
