@@ -242,6 +242,9 @@ async function evaluate({ github, teamClient = github, context, core, pr }) {
   const comments = () => (loadedComments ??= github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: pr.number, per_page: 100 }));
   const allReviews = () => (loadedReviews ??= listReviews(github, context.repo, pr.number));
   const reviews = async () => (await allReviews()).filter((review) => !isCopilotReview(review));
+  // Nearly every path reads the comments and reviews, so start both now, side by side with the tier label reads. The catch
+  // only keeps a failure that no later step awaits from being unhandled; any step that awaits them still sees it.
+  for (const load of [comments, allReviews]) load().catch(() => {});
   const ownerPr = isOwnerPr(context, pr);
   const { state, description, tier } = await tierResult(await withAgentApproved({ github, context, core, pr }, await ownerTierLabels({ github, context, core, pr, ownerApprovedAfter: (time) => ownerApprovedAfter({ github, context, pr, reviews }, time) })), (needed) => approved({ github, teamClient, context, pr, comments, reviews, allReviews }, needed.ownerSelf && ownerPr ? [] : [pr.user.login.toLowerCase()], needed), ownerPr);
   const selfApproves = Boolean(tier?.ownerSelf) && ownerPr;
@@ -386,13 +389,13 @@ async function syncRequests({ github, context, core, pr, state, owners, reviewed
 }
 
 async function syncPendingLabel({ github, context, core, pr, state, description }) {
-  const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: pr.number });
+  const waiting = state === 'pending' && description !== NEEDS_TIER_LABEL;
+  const [{ data: current }, threadsOpen] = await Promise.all([github.rest.pulls.get({ ...context.repo, pull_number: pr.number }), waiting ? fetchHasUnresolvedThreads(github, context.repo, pr.number) : false]);
   if (current.head.sha !== pr.head.sha) {
     return false;
   }
   const names = current.labels.map(({ name }) => name);
-  const pending = state === 'pending';
-  const active = pending && description !== NEEDS_TIER_LABEL && !await fetchHasUnresolvedThreads(github, context.repo, pr.number);
+  const active = waiting && !threadsOpen;
   await syncLabel({ github, core, target: { ...context.repo, issue_number: pr.number }, names, label: PENDING_APPROVAL_LABEL, active });
   return true;
 }
