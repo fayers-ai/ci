@@ -193,6 +193,18 @@ test('the gate reads the PR live, not the draft flag of a stale event payload', 
   assert.deepEqual(calls, [['abc', 'codeowner-review', 'success']]);
 });
 
+test('the gate sets no status, label or request on a closed PR', async () => {
+  for (const [name, change] of [
+    ['closed in the event', (f) => (f.context.payload.pull_request.state = 'closed')],
+    ['closed since the event', (f) => (f.github.rest.pulls.get = async () => ({ data: { number: 7, state: 'closed', merged: true, labels: [], head: { sha: 'abc' } } }))],
+  ]) {
+    const f = fixture({ author: 'stranger', files: [OWNED_FILE], labels: ['review:human'], activities: [['abc', PUSHED]] });
+    change(f);
+    await gate(f);
+    assert.deepEqual([f.calls, f.labelCalls, f.requests, f.removals], [[], [], [], []], name);
+  }
+});
+
 test('a workflow run finds its PR by head sha', async () => {
   const { github, context, calls } = fixture({ author: OWNER, files: ['src/llm_prompts/cli.py'] });
   const pr = { ...context.payload.pull_request, head: { sha: 'abc', ref: 'fix', repo: { full_name: 'fork/r' } } };
