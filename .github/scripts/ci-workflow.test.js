@@ -108,7 +108,7 @@ test('upgrade-smoke.yml runs the Ubuntu steps on macOS when the plan job picks t
   assert.match(smoke, /^ {2}upgrade-smoke:\n {4}name: upgrade-smoke \(ubuntu-latest\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.ubuntu != 'false' \}\}\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 30\n {4}permissions: &permissions\n[\s\S]*\n {4}env: &env\n[\s\S]*\n {4}steps: &steps\n/m);
   assert.match(smoke, /^ {2}plan:\n {4}if: github\.head_ref != 'release-please--branches--main'\n/m);
   assert.ok(smoke.includes('sh "$RUNNER_TEMP/upgrade-smoke-plan.sh" > "$RUNNER_TEMP/plan"\n'));
-  assert.match(smoke, /^ {2}upgrade-smoke-macos:\n {4}name: upgrade-smoke \(macos-latest shard 1\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.macos != 'false' \}\}\n {4}runs-on: macos-latest\n {4}timeout-minutes: 30\n {4}permissions: \*permissions\n {4}env: \*env\n {4}steps: \*steps\n$/m);
+  assert.match(smoke, /^ {2}upgrade-smoke-macos:\n {4}name: upgrade-smoke \(macos-latest shard 1\)\n {4}needs: plan\n {4}if: \$\{\{ !cancelled\(\) && github\.head_ref != 'release-please--branches--main' && needs\.plan\.outputs\.macos != 'false' \}\}\n {4}runs-on: macos-latest\n {4}timeout-minutes: &macos-timeout 30\n {4}permissions: \*permissions\n {4}env: \*env\n {4}steps: \*steps\n$/m);
 });
 
 test('upgrade-smoke.yml splits the macOS tests over macos-shards jobs and keeps the macOS check name on a job that needs them all', () => {
@@ -148,11 +148,12 @@ test('upgrade-smoke.yml macOS result warns on a job that got no runner, but not 
   fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\ncase "$*" in\n  */compare/*) printf "%s\\n" "$COMMITS" ;;\n  *) printf "%b" "$JOBS" ;;\nesac\n', { mode: 0o755 });
   const run = (env) => spawnSync('bash', ['-c', script], {
     encoding: 'utf8',
-    env: { PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_NAME: 'pull_request', RESULTS: 'cancelled skipped', COMMITS: 'feat: x', ...env },
+    env: { PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_NAME: 'pull_request', RESULTS: 'cancelled skipped', MACOS_TIMEOUT: '30', COMMITS: 'feat: x', ...env },
   });
-  const missed = 'cancelled\t\t0\n';
-  const started = 'cancelled\tGitHub Actions 1\t4\n';
-  const failure = 'failure\tGitHub Actions 1\t4\n';
+  const missed = 'cancelled\t\t0\t0\n';
+  const started = 'cancelled\tGitHub Actions 1\t4\t1780\n';
+  const lost = 'cancelled\tGitHub Actions 1\t4\t600\n';
+  const failure = 'failure\tGitHub Actions 1\t4\t100\n';
   assert.strictEqual(run({ RESULTS: 'success skipped', JOBS: '' }).status, 0);
   const warned = run({ JOBS: missed });
   assert.strictEqual(warned.status, 0);
@@ -161,9 +162,21 @@ test('upgrade-smoke.yml macOS result warns on a job that got no runner, but not 
   assert.strictEqual(run({ JOBS: started }).status, 1);
   assert.strictEqual(run({ JOBS: missed + failure, RESULTS: 'failure skipped' }).status, 1);
   assert.strictEqual(run({ JOBS: missed + started }).status, 1);
+  assert.strictEqual(run({ JOBS: lost }).status, 0);
+  assert.match(run({ JOBS: lost }).stdout, /::warning::/);
+  assert.strictEqual(run({ JOBS: lost + started }).status, 1);
+  assert.strictEqual(run({ JOBS: lost + failure, RESULTS: 'failure skipped' }).status, 1);
+  assert.strictEqual(run({ JOBS: 'cancelled\tGitHub Actions 1\t4\t1740\n' }).status, 1);
+  assert.strictEqual(run({ JOBS: 'cancelled\tGitHub Actions 1\t4\t1739\n' }).status, 0);
   assert.strictEqual(run({ JOBS: missed, GITHUB_EVENT_NAME: 'merge_group', COMMITS: 'chore(main): release 1.0.0' }).status, 1);
   assert.strictEqual(run({ JOBS: missed, GITHUB_EVENT_NAME: 'merge_group' }).status, 0);
+  const release = { GITHUB_EVENT_NAME: 'merge_group', COMMITS: 'chore(main): release 1.0.0' };
+  assert.strictEqual(run({ JOBS: 'cancelled\tGitHub Actions 1\t4\t1739\n', ...release }).status, 0);
+  assert.strictEqual(run({ JOBS: 'cancelled\tGitHub Actions 1\t4\t1740\n', ...release }).status, 1);
+  assert.strictEqual(run({ JOBS: lost + missed, ...release }).status, 1);
   assert.strictEqual(run({ JOBS: '' }).status, 1);
+  assert.match(smoke, /^ {4}timeout-minutes: \*macos-timeout\n/m);
+  assert.ok(step.includes('MACOS_TIMEOUT: *macos-timeout\n'));
 });
 
 test('upgrade-smoke.yml runs the macos-test recipes only on macOS, before the smoke steps', () => {
