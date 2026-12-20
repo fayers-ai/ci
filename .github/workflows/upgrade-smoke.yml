@@ -253,6 +253,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
     outputs:
       ubuntu: ${{ steps.plan.outputs.ubuntu }}
@@ -273,12 +274,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
           MACOS_PATHS: ${{ inputs.macos-paths }}
           REPO: ${{ github.repository }}
+          WORKFLOW_FILE: ${{ github.workflow_ref }}
           WORKFLOW_REPO: ${{ job.workflow_repository }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
         run: |
+          WORKFLOW_FILE="$(basename "${WORKFLOW_FILE%@*}")"; export WORKFLOW_FILE
           curl -fsSL "https://raw.githubusercontent.com/$WORKFLOW_REPO/$WORKFLOW_SHA/.github/scripts/upgrade-smoke/plan.sh" -o "$RUNNER_TEMP/upgrade-smoke-plan.sh"
           sh "$RUNNER_TEMP/upgrade-smoke-plan.sh" > "$RUNNER_TEMP/plan"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/plan"

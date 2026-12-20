@@ -7,7 +7,7 @@ const { tempDir } = require('../temp-dir.js');
 
 const script = path.join(__dirname, 'plan.sh');
 
-function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' }, prReadable = true, limited = 0, macosPaths = '' }) {
+function plan({ event, commits = ['fix: a change'], files = {}, trees = { group: 't1', pr: 't2' }, prReadable = true, limited = 0, macosPaths = '', mergedRuns = [], runsReadable = true, jobsReadable = true }) {
   const dir = tempDir('upgrade-smoke-plan-');
   const compare = {
     commits: commits.map((message) => ({ commit: { message } })),
@@ -22,6 +22,9 @@ if [ "$(wc -l < '${dir}/calls')" -le ${limited} ]; then echo 'HTTP 403: API rate
 case "$2" in
 */compare/*) cat '${dir}/compare.json' ;;
 */pulls/7) ${prReadable ? 'echo prhead' : 'exit 1'} ;;
+*/actions/workflows/ci.yml/runs*) ${runsReadable ? `printf '%s\\n' ${mergedRuns.map((r) => `'${r.id} ${r.attempts.length}'`).join(' ') || "''"}` : 'exit 1'} ;;
+${mergedRuns.flatMap((r) => r.attempts.map((jobs, i) => `*/actions/runs/${r.id}/attempts/${i + 1}) ${jobsReadable ? `echo ${jobs.conclusion || 'success'}` : 'exit 1'} ;;
+*/actions/runs/${r.id}/attempts/${i + 1}/jobs*) ${jobsReadable ? `printf '%s\\n' ${jobs.map((n) => `'${n}'`).join(' ') || "''"}` : 'exit 1'} ;;`)).join('\n')}
 */commits/grouphead) echo ${trees.group} ;;
 */commits/prhead) echo ${trees.pr} ;;
 *) exit 1 ;;
@@ -39,6 +42,7 @@ esac
     GROUP_REF: 'refs/heads/gh-readonly-queue/main/pr-7-0123abc',
     RETRY_DELAYS: '0 0',
     MACOS_PATHS: macosPaths,
+    WORKFLOW_FILE: 'ci.yml',
   };
   const result = spawnSync('sh', [script], { env, encoding: 'utf8' });
   assert.strictEqual(result.status, 0, result.stderr);
@@ -65,8 +69,56 @@ test('a PR runs macOS and Ubuntu', () => {
   assert.strictEqual(plan({ event: 'pull_request' }), 'ubuntu=true\nmacos=true\n');
 });
 
-test('a push runs macOS and Ubuntu, with no API call', () => {
+test('a push with no passed merge group run runs macOS and Ubuntu', () => {
   assert.strictEqual(plan({ event: 'push', macosPaths: 'src/**' }), 'ubuntu=true\nmacos=true\n');
+});
+
+const ubuntuJob = 'success smoke / upgrade-smoke (ubuntu-latest)';
+const macosAggregate = 'success smoke / upgrade-smoke (macos-latest)';
+const macosShard = (n, conclusion = 'success') => `${conclusion} smoke / upgrade-smoke (macos-latest shard ${n})`;
+const macosJobs = [macosAggregate, macosShard(1)];
+
+const failed = (...jobs) => Object.assign(jobs, { conclusion: 'failure' });
+const run = (...attempts) => [{ id: 99, attempts }];
+
+test('a push with a merge group run whose Ubuntu and macOS jobs passed runs no job', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([ubuntuJob, ...macosJobs]) }), 'ubuntu=false\nmacos=false\n');
+});
+
+test('a push with a merge group run whose macOS job did not pass runs macOS', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([ubuntuJob]) }), 'ubuntu=false\nmacos=true\n');
+});
+
+test('a push with a merge group run whose Ubuntu job did not pass runs Ubuntu', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run(macosJobs) }), 'ubuntu=true\nmacos=false\n');
+});
+
+test('a push whose merge group run was rerun and failed in its latest attempt skips the jobs a successful earlier attempt passed', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([ubuntuJob, ...macosJobs], failed()) }), 'ubuntu=false\nmacos=false\n');
+});
+
+test('a push whose merge group attempts failed runs both jobs even when each passed one', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run(failed(ubuntuJob), failed(...macosJobs)) }), 'ubuntu=true\nmacos=true\n');
+});
+
+test('a push whose merge group macOS aggregate passed with no macOS shard run runs macOS', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([ubuntuJob, macosAggregate, macosShard(1, 'cancelled')]) }), 'ubuntu=false\nmacos=true\n');
+});
+
+test('a push whose merge group macOS aggregate passed with another macOS shard failed runs macOS', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([...macosJobs, macosShard(2, 'failure')]) }), 'ubuntu=true\nmacos=true\n');
+});
+
+test('a push whose merge group passed every macOS shard skips macOS', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([...macosJobs, macosShard(2), macosShard('${{ matrix.shard }}', 'skipped')]) }), 'ubuntu=true\nmacos=false\n');
+});
+
+test('a push whose merge group jobs cannot be read runs macOS and Ubuntu', () => {
+  assert.strictEqual(plan({ event: 'push', mergedRuns: run([ubuntuJob]), jobsReadable: false }), 'ubuntu=true\nmacos=true\n');
+});
+
+test('a push whose merge group runs cannot be read runs macOS and Ubuntu', () => {
+  assert.strictEqual(plan({ event: 'push', runsReadable: false }), 'ubuntu=true\nmacos=true\n');
 });
 
 const files = (...names) => Object.fromEntries(names.map((n) => [n, '@@']));
