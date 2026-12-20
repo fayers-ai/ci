@@ -2,8 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { LIMIT, URL, accessToken, fetchSightings } = require('./posthog.js');
 
-const COLUMNS = ['hash', 'installs', 'first_seen', 'seen', 'package', 'component', 'flags', 'title'];
-const ROW = ['0123456789abcdef', 2, '2026-12-01T00:00:00Z', ['2026-12-02T00:00:00Z', '2026-12-03T00:00:00Z'], 'llm-prompts', 'update', '["crash","slow"]', 'It broke'];
+const COLUMNS = ['hash', 'installs', 'first_seen', 'seen', 'repo', 'component', 'kind'];
+const ROW = ['0123456789abcdef', 2, '2026-12-01T00:00:00Z', ['2026-12-02T00:00:00Z', '2026-12-03T00:00:00Z'], 'fayers-ai/prompts', 'update', 'Slow'];
 
 const respond = (body, status = 200, headers = {}) => ({ ok: status < 300, status, headers: new Headers(headers), json: async () => body });
 
