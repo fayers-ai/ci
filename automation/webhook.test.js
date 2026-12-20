@@ -172,3 +172,11 @@ test('toPipelineArgs takes a finished Copilot review run as a review workflow ev
   assert.deepEqual(args.inputs, { eventName: 'workflow_run', eventAction: 'completed', prNumber: '5' });
   assert.equal(toPipelineArgs('workflow_run', { action: 'requested', workflow_run: run }), undefined);
 });
+
+test('a cancelled Copilot review run is skipped, and CI and Copilot runs of one PR are not coalesced', () => {
+  const copilot = (conclusion) => ({ action: 'completed', workflow_run: { name: 'Running Copilot Code Review', event: 'dynamic', conclusion, pull_requests: [{ number: 5 }] } });
+  assert.equal(toPipelineArgs('workflow_run', copilot('cancelled')), undefined);
+  const ci = { action: 'completed', workflow_run: { name: 'CI', event: 'pull_request', conclusion: 'success', pull_requests: [{ number: 5 }] } };
+  assert.notEqual(coalesceToken('workflow_run', copilot('success')), coalesceToken('workflow_run', ci));
+  assert.equal(queueKey('workflow_run', { repository: { full_name: 'o/r' }, ...copilot('success') }), queueKey('workflow_run', { repository: { full_name: 'o/r' }, ...ci }));
+});
