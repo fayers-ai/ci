@@ -77,3 +77,20 @@ test('the sweep reopens a recent completed issue that has an open sub-issue', as
   await reopenParentsWithOpenSubIssues(args);
   assert.deepEqual(calls, [['comment', 1, REOPEN_COMMENT], ['update', 1, 'open']]);
 });
+
+test('a parent in another repo of the owner is read and commented on in its own repo', async () => {
+  const routes = [];
+  const comments = [];
+  const client = {
+    paginate: async (route, params) => {
+      routes.push([route, params.owner, params.repo, params.issue_number]);
+      return route.includes('/sub_issues') ? [{ state: 'closed', state_reason: 'completed' }] : [];
+    },
+    request: async () => ({ data: { number: 4076, state: 'open', repository_url: 'https://api.github.com/repos/o/prompts' } }),
+    rest: { issues: { createComment: async ({ owner, repo, issue_number }) => comments.push([owner, repo, issue_number]) } },
+  };
+  const context = { repo: { owner: 'o', repo: 'ci' }, payload: { issue: { number: 514 } } };
+  await closeCompletedParent({ client, context, core: { info() {} } });
+  assert.deepEqual(routes[0], ['GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', 'o', 'prompts', 4076]);
+  assert.deepEqual(comments, [['o', 'prompts', 4076]]);
+});

@@ -80,10 +80,13 @@ async function labelPrByArea({ github, context, core, exec, inputs }) {
   await labelArea({ github, core, target, labels, config });
 }
 
-const reopenParents = async ({ github, context, core }) => {
+/** A parent can sit in another repo of the owner, so the parent steps use the owner-wide token that issue close and reopen events get, when there is one. */
+const parentClient = ({ github, getOctokit, inputs }) => (inputs.dependenciesToken ? getOctokit(inputs.dependenciesToken) : github);
+
+const reopenParents = async (args) => {
   const { reopenParent, reopenParentsWithOpenSubIssues } = load('pr-automation', 'close-parent', 'close-parent.js');
-  const reopen = context.eventName === 'schedule' ? reopenParentsWithOpenSubIssues : reopenParent;
-  await reopen({ client: github, context, core });
+  const reopen = args.context.eventName === 'schedule' ? reopenParentsWithOpenSubIssues : reopenParent;
+  await reopen({ client: parentClient(args), context: args.context, core: args.core });
 };
 
 /**
@@ -121,7 +124,7 @@ const STEPS = [
   { name: 'Sync project status', client: 'automation', relay: true, when: withToken(projectWhen), run: (args) => automation('sync-project-status.js').sync(args) },
   { name: 'Label PR by area', client: 'github', relay: false, when: (args) => onPr(args), run: labelPrByArea },
   { name: 'Delete the branch of a PR closed unmerged', client: 'automation', relay: true, always: true, when: withToken((args) => onPr(args, 'closed')), run: (args) => automation('delete-branch.js').deleteClosedBranch({ ...args, client: args.github }) },
-  { name: 'Ask for a check of a parent when all its sub-issues are closed', client: 'automation', relay: false, continueOnError: true, always: true, when: withToken((args) => isEvent(args, 'issues') && isAction(args, 'closed')), run: (args) => load('pr-automation', 'close-parent', 'close-parent.js').closeCompletedParent({ ...args, client: args.github }) },
+  { name: 'Ask for a check of a parent when all its sub-issues are closed', client: 'automation', relay: false, continueOnError: true, always: true, when: withToken((args) => isEvent(args, 'issues') && isAction(args, 'closed')), run: (args) => load('pr-automation', 'close-parent', 'close-parent.js').closeCompletedParent({ ...args, client: parentClient(args) }) },
   { name: 'Reopen the parent of a reopened issue and parents with an open sub-issue', client: 'automation', relay: false, continueOnError: true, always: true, when: withToken((args) => isEvent(args, 'schedule') || (isEvent(args, 'issues') && isAction(args, 'reopened'))), run: reopenParents },
 ];
 

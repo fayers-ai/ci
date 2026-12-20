@@ -6,15 +6,21 @@ const SWEEP_DAYS = 7;
 async function closeCompletedParent({ client, context, core }) {
   const parent = await getParent(client, context, context.payload.issue.number);
   if (parent?.state !== 'open') return;
-  const target = { ...context.repo, issue_number: parent.number };
+  const target = { ...repoOf(parent, context), issue_number: parent.number };
   const children = await client.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { ...target, per_page: 100 });
   if (!children.length || children.some(({ state }) => state !== 'closed')) {
-    core.info(`Kept #${parent.number} open: its sub-issues are not all closed.`);
+    core.info(`Kept ${target.owner}/${target.repo}#${parent.number} open: its sub-issues are not all closed.`);
     return;
   }
   const comments = await client.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { ...target, per_page: 100 });
   if (!comments.some(({ body }) => body === CHECK_COMMENT)) await client.rest.issues.createComment({ ...target, body: CHECK_COMMENT });
-  core.info(`Asked for a check of #${parent.number}.`);
+  core.info(`Asked for a check of ${target.owner}/${target.repo}#${parent.number}.`);
+}
+
+/** The repo of an issue the API returned, which for a parent may be another repo of the owner. */
+function repoOf(issue, context) {
+  const [owner, repo] = issue.repository_url?.split('/repos/')[1]?.split('/') ?? [];
+  return owner && repo ? { owner, repo } : context.repo;
 }
 
 async function getParent(client, context, number) {
@@ -26,17 +32,17 @@ async function getParent(client, context, number) {
   }
 }
 
-async function reopen(client, context, core, number) {
-  const target = { ...context.repo, issue_number: number };
+async function reopen(client, repo, core, number) {
+  const target = { ...repo, issue_number: number };
   await client.rest.issues.createComment({ ...target, body: REOPEN_COMMENT });
   await client.rest.issues.update({ ...target, state: 'open' });
-  core.info(`Reopened #${number}.`);
+  core.info(`Reopened ${repo.owner}/${repo.repo}#${number}.`);
 }
 
 /** Reopens the parent of the reopened issue when the parent was closed as completed. */
 async function reopenParent({ client, context, core }) {
   const parent = await getParent(client, context, context.payload.issue.number);
-  if (parent?.state === 'closed' && parent.state_reason === 'completed') await reopen(client, context, core, parent.number);
+  if (parent?.state === 'closed' && parent.state_reason === 'completed') await reopen(client, repoOf(parent, context), core, parent.number);
 }
 
 /** GitHub sends no event when a sub-issue is added, so a scheduled run reopens recently closed completed issues that have an open sub-issue. */
@@ -46,7 +52,7 @@ async function reopenParentsWithOpenSubIssues({ client, context, core, now = Dat
   for (const issue of closed) {
     if (issue.pull_request || issue.state_reason !== 'completed' || !issue.sub_issues_summary?.total) continue;
     const children = await client.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues', { ...context.repo, issue_number: issue.number, per_page: 100 });
-    if (children.some(({ state }) => state === 'open')) await reopen(client, context, core, issue.number);
+    if (children.some(({ state }) => state === 'open')) await reopen(client, context.repo, core, issue.number);
   }
 }
 
