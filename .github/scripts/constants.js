@@ -31,7 +31,14 @@ const COPILOT_REVIEW_WORKFLOW = 'Running Copilot Code Review';
 const BOT_LOGIN = 'fayers-ai-bot[bot]';
 const DISPATCH_ACTIONS = ['dependencies-recheck', 'threads-recheck'];
 const FAILED_CHECK_RUN_CONCLUSIONS = ['failure', 'timed_out'];
+// The labels whose events from the bot itself still run the pipeline: a tier change reruns the review gate, and dropping
+// blocked:conflicts requeues the PR. Every other label the bot adds or removes changes nothing the pipeline reads.
+const BOT_LABEL_EVENTS = ['review:agent', 'review:human', 'review:maintainers', 'blocked:conflicts'];
+// The pull_request actions whose steps read only the live PR, so a burst of them on one PR runs once. Actions whose steps
+// read the event itself stay apart: opened and ready_for_review (the Copilot review request), labeled (the dequeue of a
+// blocked label) and the rest.
+const MERGEABLE_PR_ACTIONS = ['synchronize', 'edited'];
 const BOT_STATE_LABELS = ['blocked', 'blocked:checks', 'blocked:changes-requested', 'blocked:dependencies', 'blocked:threads', 'pending:approval', 'approved:agent', 'pending:merge-queue'];
 const RENOVATE_SAFE_BRANCHES = ['renovate/all-minor-patch', 'renovate/biome', 'renovate/github-actions', 'renovate/lock-file-maintenance', 'renovate/pi-extensions'];
 
-module.exports = { RELEASE_BRANCH_PREFIX, RELEASE_BRANCH, SHARED_FILES_BRANCH, COPILOT_REVIEWER, CI_PULL_REQUEST_ACTIONS, WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, RECONCILE_WORKFLOW, COPILOT_REVIEW_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, RENOVATE_SAFE_BRANCHES };
+module.exports = { RELEASE_BRANCH_PREFIX, RELEASE_BRANCH, SHARED_FILES_BRANCH, COPILOT_REVIEWER, CI_PULL_REQUEST_ACTIONS, WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, RECONCILE_WORKFLOW, COPILOT_REVIEW_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, BOT_LABEL_EVENTS, MERGEABLE_PR_ACTIONS, RENOVATE_SAFE_BRANCHES };

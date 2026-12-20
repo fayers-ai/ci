@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, COPILOT_REVIEW_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, COPILOT_REVIEW_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS, BOT_LABEL_EVENTS, MERGEABLE_PR_ACTIONS } = require('../.github/scripts/constants');
 const { PR_EVENT_PATH } = require('../.github/actions/pr-event/pr-event.js');
 
 const verifySignature = (secret, rawBody, header) => {
@@ -35,6 +35,13 @@ const toDefaultBranch = (payload) => !payload.deleted && payload.ref === `refs/h
 /** Copilot posts its review and then writes its overview into the body, which can reach the App only as an edit. */
 const copilotReviewEdit = (event, payload) => event === 'pull_request_review' && payload.action === 'edited' && payload.review?.user?.login === COPILOT_REVIEWER;
 
+/** A bot's label change the pipeline need not see: any label the receiver itself changed but a tier label or blocked:conflicts, and a state label from any bot. */
+const skippedLabelEvent = (payload) => {
+  if (payload.action !== 'labeled' && payload.action !== 'unlabeled') return false;
+  if (payload.sender?.login === BOT_LOGIN && !BOT_LABEL_EVENTS.includes(payload.label?.name)) return true;
+  return payload.sender?.type === 'Bot' && BOT_STATE_LABELS.includes(payload.label?.name);
+};
+
 const skipped = (event, payload) => {
   if (event === 'push') return !toDefaultBranch(payload);
   if (copilotReviewEdit(event, payload)) return false;
@@ -44,8 +51,7 @@ const skipped = (event, payload) => {
   if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
   if (event === 'workflow_run') return !reconciles(payload.workflow_run) && !copilotReviewed(payload.workflow_run);
   if (event === 'repository_dispatch') return !DISPATCH_ACTIONS.includes(payload.action);
-  const labelEvent = payload.action === 'labeled' || payload.action === 'unlabeled';
-  return event === 'pull_request' && labelEvent && payload.sender?.type === 'Bot' && BOT_STATE_LABELS.includes(payload.label?.name);
+  return event === 'pull_request' && skippedLabelEvent(payload);
 };
 
 /**
@@ -72,8 +78,11 @@ const queueKey = (event, payload) => {
   return `${repo}#issue-${payload.issue?.number ?? ''}`;
 };
 
+/** The coalesce token of an event. A pull_request action in MERGEABLE_PR_ACTIONS shares one token, so a burst of them on one PR runs once, with the steps of every event in it. */
 const coalesceToken = (event, payload) =>
-  [
+  event === 'pull_request' && MERGEABLE_PR_ACTIONS.includes(payload.action)
+    ? 'pull_request|live'
+    : [
     event,
     payload.action,
     payload.label?.name,

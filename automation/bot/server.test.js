@@ -186,3 +186,12 @@ test('jobs of different PRs run side by side up to config.jobs, and one PR runs 
   assert.ok(order.indexOf('a') < order.indexOf('a2'));
   assert.equal(order.length, 4);
 });
+
+test('a burst of mergeable events on one PR runs once, with the steps of every event in it', async () => {
+  const { receiver, url, logs } = await start({ repos: ['o/r'], coalesceMs: 50 });
+  await post(url, JSON.stringify({ ...payload, action: 'edited' }), { 'x-github-delivery': 'a' });
+  await post(url, JSON.stringify({ ...payload, action: 'synchronize' }), { 'x-github-delivery': 'b' });
+  await receiver.shutdown();
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^dry run b o\/r#pr-7 pull_request\|live: .*Label breaking PR.*Label conflicting PR/);
+});
