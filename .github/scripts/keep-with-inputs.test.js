@@ -210,7 +210,7 @@ test('fails when a keep marker is not above an event or the concurrency block', 
 });
 
 test('fails when a marked event has no on block in the template', () => {
-  mergeError('on:\n  # keep\n  push:\n    a: 1\njobs:\n  automate:\n    uses: a/b.yml@v1\n', 'jobs:\n  automate:\n    uses: a/b.yml@v1\n');
+  mergeError('on:\n  # keep\n  workflow_dispatch:\n    a: 1\njobs:\n  automate:\n    uses: a/b.yml@v1\n', 'jobs:\n  automate:\n    uses: a/b.yml@v1\n');
 });
 
 test('drops a retired event of the target that the template lacks', () => {
@@ -220,4 +220,10 @@ test('drops a retired event of the target that the template lacks', () => {
     assert.doesNotMatch(result, /pull_request_target|# keep/);
     assert.equal(result, tmpl);
   }
+});
+
+test('drops a push trigger the template lacks, as the receiver handles push on a cut-over repo', () => {
+  const tmpl = workflowTemplate.replace(/ {2}push:\n.*\n/, '');
+  const result = keepWithInputs(tmpl, workflowTemplate.replace(/ {2}pull_request_target:\n.*\n/, ''));
+  assert.doesNotMatch(result, /\n {2}push:/);
 });
