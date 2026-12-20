@@ -1,5 +1,5 @@
 const crypto = require('node:crypto');
-const { WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
+const { WEBHOOK_ACTIONS, BOT_ONLY_ACTIONS, COPILOT_REVIEWER, RECONCILE_WORKFLOW, COPILOT_REVIEW_WORKFLOW, BOT_LOGIN, DISPATCH_ACTIONS, FAILED_CHECK_RUN_CONCLUSIONS, BOT_STATE_LABELS } = require('../.github/scripts/constants');
 const { PR_EVENT_PATH } = require('../.github/actions/pr-event/pr-event.js');
 
 const verifySignature = (secret, rawBody, header) => {
@@ -19,6 +19,9 @@ const prNumberOf = (payload) => {
 const mergeGroupNumber = (payload) => payload.merge_group?.head_ref?.match(/\/pr-(\d+)-[0-9a-f]+$/)?.[1] ?? '';
 
 /** Whether a workflow run is one the automate job relays: a completed CI run of a pull_request that was not cancelled. */
+/** Whether a workflow run is a finished Copilot review that was not cancelled, as the automate job skips cancelled runs. */
+const copilotReviewed = (run) => run?.name === COPILOT_REVIEW_WORKFLOW && run.conclusion !== 'cancelled';
+
 const reconciles = (run) => run?.name === RECONCILE_WORKFLOW && run.path !== PR_EVENT_PATH && run.event === 'pull_request' && run.conclusion !== 'cancelled';
 
 /**
@@ -39,7 +42,7 @@ const skipped = (event, payload) => {
   if (!Object.hasOwn(WEBHOOK_ACTIONS, event) || !WEBHOOK_ACTIONS[event].includes(payload.action)) return true;
   if (event === 'issue_comment') return !payload.issue?.pull_request || payload.sender?.login === BOT_LOGIN;
   if (event === 'check_run') return !FAILED_CHECK_RUN_CONCLUSIONS.includes(payload.check_run?.conclusion);
-  if (event === 'workflow_run') return !reconciles(payload.workflow_run);
+  if (event === 'workflow_run') return !reconciles(payload.workflow_run) && !copilotReviewed(payload.workflow_run);
   if (event === 'repository_dispatch') return !DISPATCH_ACTIONS.includes(payload.action);
   const labelEvent = payload.action === 'labeled' || payload.action === 'unlabeled';
   return event === 'pull_request' && labelEvent && payload.sender?.type === 'Bot' && BOT_STATE_LABELS.includes(payload.label?.name);
@@ -51,7 +54,9 @@ const skipped = (event, payload) => {
  */
 const toPipelineArgs = (event, payload) => {
   if (skipped(event, payload)) return undefined;
-  if (event === 'workflow_run') return { eventName: event, payload, inputs: { eventName: 'pull_request', eventAction: 'reconcile', prNumber: String(payload.workflow_run.pull_requests?.[0]?.number ?? '') } };
+  const runPr = String(payload.workflow_run?.pull_requests?.[0]?.number ?? '');
+  if (event === 'workflow_run' && reconciles(payload.workflow_run)) return { eventName: event, payload, inputs: { eventName: 'pull_request', eventAction: 'reconcile', prNumber: runPr } };
+  if (event === 'workflow_run') return { eventName: event, payload, inputs: { eventName: event, eventAction: payload.action, prNumber: runPr } };
   const eventAction = payload.action || '';
   return { eventName: event, payload, inputs: { eventName: event, eventAction, prNumber: prNumberOf(payload) } };
 };
@@ -75,6 +80,7 @@ const coalesceToken = (event, payload) =>
     payload.requested_reviewer?.login ?? payload.requested_team?.slug,
     payload.check_run && `${payload.check_run.name}:${payload.check_run.conclusion}`,
     payload.merge_group?.head_sha,
+    payload.workflow_run?.name,
   ]
     .map((part) => part ?? '')
     .join('|');

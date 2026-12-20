@@ -43,7 +43,7 @@ test('in dry run a signed event for an enabled repo logs its plan and runs no jo
   await receiver.shutdown();
   assert.deepEqual(jobs, []);
   assert.equal(logs.length, 1);
-  assert.match(logs[0], /^dry run d-1 o\/r#pr-7 pull_request\|opened\|\|\|\|: .*Label PR by area/);
+  assert.match(logs[0], /^dry run d-1 o\/r#pr-7 pull_request\|opened\|\|\|\|\|: .*Label PR by area/);
 });
 
 test('an enabled event runs one job with its delivery, and a repeat before the run is coalesced', async () => {
