@@ -192,7 +192,6 @@ test('the bot changing a label other than a tier label or blocked:conflicts is s
 
 test('mergeable PR actions share one coalesce token and the others keep their own', () => {
   const token = (action, label) => coalesceToken('pull_request', { action, label: label && { name: label } });
-  assert.equal(token('labeled', 'a'), token('synchronize'));
-  assert.equal(token('opened'), token('edited'));
-  for (const action of ['closed', 'reopened', 'enqueued', 'dequeued', 'unlabeled']) assert.notEqual(token(action), token('synchronize'), action);
+  assert.equal(token('edited'), token('synchronize'));
+  for (const action of ['opened', 'ready_for_review', 'labeled', 'closed', 'reopened', 'enqueued', 'dequeued', 'unlabeled']) assert.notEqual(token(action, 'a'), token('synchronize'), action);
 });
