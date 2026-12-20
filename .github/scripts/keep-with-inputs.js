@@ -1,6 +1,6 @@
 const KEY = /^([^\s#-][^:]*?)\s*:(\s|$)/;
 const MARKER = '# keep';
-const RETIRED_EVENTS = ['pull_request_target'];
+const RETIRED_EVENTS = ['pull_request_target', 'push'];
 const isBlank = (line) => line.trim() === '';
 const isComment = (line) => line.trimStart().startsWith('#');
 const indentOf = (line) => line.search(/\S/);

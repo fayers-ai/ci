@@ -28,7 +28,7 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
   - The script keeps every `with:` input of every job. It keeps an `on:` event or the `concurrency` block of the caller only when a line that is exactly `# keep` sits directly above it.
   - It takes the template's copy of every other block. It exits non-zero when the caller has an unmarked `on:` event that the template lacks, or an unmarked `concurrency` block when the template has none.
   - Before the template removes a trigger or the `concurrency` block that callers still have, edit each caller by hand to remove it first. Otherwise the sync fails.
-  - The script drops an event in its `RETIRED_EVENTS` list from the caller when the template lacks it, marked or not.
+  - The script drops an event in its `RETIRED_EVENTS` list (`pull_request_target`, `push`) from the caller when the template lacks it, marked or not. `push` is retired because the fayers-ai-bot receiver handles it on a cut-over repo.
 
 ## Shared values
 
