@@ -44,6 +44,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
+      - uses: ./.github/actions/setup-just
       - run: node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js automation/*.test.js automation/*/*.test.js
         env:
           SHARED_ROOT: ${{ github.workspace }}/shared

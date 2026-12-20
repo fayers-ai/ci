@@ -10,6 +10,8 @@ SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js
 
 `just test` runs the same command without `SHARED_ROOT`.
 
+`just` also runs the Biome check from CI, at the version in the `$schema` URL of `biome.json`.
+
 CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, with the rules in `biome.json` and the version from its `$schema` URL. The job fails when that URL is not `https://biomejs.dev/schemas/X.Y.Z/schema.json`.
 
 ## Shared files
