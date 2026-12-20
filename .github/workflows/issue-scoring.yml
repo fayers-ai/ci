@@ -4,7 +4,8 @@ on:
   issues:
     types: [opened, edited, closed, reopened]
   schedule:
-    - cron: '43 4 * * *'
+    - cron: '43 * * * *'
+    - cron: '17 3 * * *'
   workflow_dispatch:
   workflow_call:
     secrets:
@@ -17,15 +18,14 @@ on:
       CI_BOT_PRIVATE_KEY:
         required: false
 
-concurrency:
-  group: issue-scoring
-  cancel-in-progress: false
-
 permissions: {}
 
 jobs:
   score:
-    if: github.event_name != 'issues' || !endsWith(github.actor, '[bot]')
+    if: github.event_name == 'issues' && !endsWith(github.actor, '[bot]')
+    concurrency:
+      group: issue-scoring-${{ github.repository }}-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -60,22 +60,76 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           save-cache: false
-      - name: Score the open issues
+      - name: Score the issue
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PROMPTS: ${{ steps.repos.outputs.prompts }}
+          EVENT_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score --write -R "$EVENT_REPO" "$ISSUE_NUMBER"
+      - name: Fail without a token
+        if: steps.app.outputs.token == ''
+        run: |
+          echo "::error::No GitHub App token was minted"
+          exit 1
+
+  dates:
+    needs: score
+    if: ${{ !cancelled() && (needs.score.result == 'success' || (github.event_name != 'issues' && needs.score.result == 'skipped')) }}
+    concurrency:
+      group: issue-scoring
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/repos.json
+      - id: repos
+        run: |
+          set -euo pipefail
+          args="$(jq -r '.owner as $owner | ([.repos[].repo, .ci] | map("--repo \($owner)/\(.)"))[]' .github/repos.json)"
+          prompts="$(jq -r '.owner + "/" + (.repos[] | select(.id == "prompts") | .repo)' .github/repos.json)"
+          names="$(jq -r '[.repos[].repo, .ci] | join(",")' .github/repos.json)"
+          {
+            echo "args<<EOF"
+            echo "$args"
+            echo "EOF"
+            echo "prompts=$prompts"
+            echo "names=$names"
+          } >> "$GITHUB_OUTPUT"
+      - id: app
+        uses: fayers-ai/ci/.github/actions/app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          fallback-client-id: ${{ secrets.CI_BOT_CLIENT_ID }}
+          fallback-private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.repos.outputs.names }}
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          save-cache: false
+      - name: Plan the dates
         if: steps.app.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PROMPTS: ${{ steps.repos.outputs.prompts }}
           REPO_ARGS: ${{ steps.repos.outputs.args }}
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_REPO: ${{ github.repository }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = issues ]; then
-            # Score only the event's issue. The other repos only feed the date plan.
-            others="$(printf '%s\n' "$REPO_ARGS" | grep -vxF -- "--repo $EVENT_REPO" | sed 's/^--repo /-R /' | tr '\n' ' ')"
+          if [ "$EVENT_NAME" = issues ] || [ "$SCHEDULE" = '43 * * * *' ]; then
+            # Plan and write the dates from the stored scores.
             # shellcheck disable=SC2086
-            uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score --write --dates -R "$EVENT_REPO" "$ISSUE_NUMBER" $others
+            uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score --write --dates-only $REPO_ARGS
           else
             # shellcheck disable=SC2086
             uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score $REPO_ARGS --write --dates

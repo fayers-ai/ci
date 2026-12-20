@@ -446,6 +446,32 @@ test('issue-scoring.yml reads repos.json from the ci repo and sets its outputs o
   assert.ok(run.indexOf('args="$(jq') < run.indexOf('echo "args<<EOF"'));
 });
 
+test('issue-scoring.yml scores per issue, then plans dates in a job that needs it', () => {
+  const workflow = read('.github', 'workflows', 'issue-scoring.yml');
+  const score = workflow.slice(workflow.indexOf('\n  score:'), workflow.indexOf('\n  dates:'));
+  const dates = workflow.slice(workflow.indexOf('\n  dates:'));
+  assert.ok(score.includes("if: github.event_name == 'issues' && !endsWith(github.actor, '[bot]')"));
+  assert.ok(score.includes('group: issue-scoring-${{ github.repository }}-${{ github.event.issue.number }}'));
+  assert.ok(score.includes('fai-prompts issue score --write -R "$EVENT_REPO" "$ISSUE_NUMBER"\n'));
+  assert.ok(!score.includes('others'));
+  assert.ok(dates.includes('needs: score\n'));
+  assert.ok(dates.includes("needs.score.result == 'success' || (github.event_name != 'issues' && needs.score.result == 'skipped')"));
+  assert.ok(dates.includes('group: issue-scoring\n'));
+  assert.ok(dates.includes('issue score --write --dates-only $REPO_ARGS'));
+  assert.ok(dates.includes('issue score $REPO_ARGS --write --dates\n'));
+  assert.ok(dates.includes('[ "$SCHEDULE" = \'43 * * * *\' ]'));
+  assert.ok(workflow.includes("- cron: '43 * * * *'\n    - cron: '17 3 * * *'\n"));
+});
+
+test('the issue-scoring.yml score and dates jobs share the same setup steps', () => {
+  const workflow = read('.github', 'workflows', 'issue-scoring.yml');
+  const setup = (job) => job.slice(job.indexOf('- uses: actions/checkout'), job.indexOf('      - name:'));
+  const score = workflow.slice(workflow.indexOf('\n  score:'), workflow.indexOf('\n  dates:'));
+  const dates = workflow.slice(workflow.indexOf('\n  dates:'));
+  assert.ok(setup(score).includes('- id: app'));
+  assert.equal(setup(score), setup(dates));
+});
+
 test('the event-driven Actions automation stands down for the fayers-ai-bot receiver when BOT_AUTOMATION is true, except schedule', () => {
   const gate = "vars.BOT_AUTOMATION != 'true'";
   const automation = read('.github', 'workflows', 'pr-automation.yml');
