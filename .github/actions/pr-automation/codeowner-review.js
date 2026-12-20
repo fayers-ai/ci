@@ -351,6 +351,7 @@ async function gate({ github, context, core, delay, teamClient = github }) {
   const found = await findPullRequest(github, context);
   if (!found) return;
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: found.number });
+  if (found.state === 'closed' || pr.state === 'closed') return;
   let result;
   try {
     const hold = isSafeBotPr(pr) ? [] : await copilotHold({ github, context, pr, delay, setPending: (description) => setStatus(github, context, pr, 'pending', description) });
