@@ -41,6 +41,19 @@ Rules for agents that change this repo are in `AGENTS.md`.
 - `releases.yml` runs release-please for each repo in `.github/repos.json`, and turns on auto-merge for each release PR.
 - Release notes credit each line's PR author, except bots and the repo owner.
 
+## Hotfix releases
+
+Run `.github/scripts/release/hotfix.sh <repo> <pr-number>` from any directory with `gh` and `git`. `gh` must be logged in. It needs a merged PR.
+
+- The script finds the repo's highest `vX.Y.Z` tag and clones the repo.
+- If the branch `X.Y.x` does not exist, it creates it from the tag, commits `"versioning": "always-bump-patch"` to `release-please-config.json`, and pushes it before the cherry-pick.
+- It cherry-picks the PR's merge commit onto `X.Y.x` with `-x`, pushes the branch, and dispatches `releases.yml` with `repo` and `branch`.
+- On a conflict, it aborts the cherry-pick, prints the clashing files, exits 1 and leaves the branch with its patch-only commit on the remote. Cherry-pick the PR by hand onto `X.Y.x` with `git cherry-pick -x`, push it, then run the script again to dispatch the release.
+- It warns when the PR title does not start with `fix:` or `feat:`.
+- The hotfix release PR is a normal PR. It gets a human review and the normal PR checks. This is a convention: no ruleset protects `X.Y.x`.
+- After the release PR merges, run the same dispatch again to tag the release: `gh workflow run releases.yml -R fayers-ai/ci -f repo=<repo> -f branch=X.Y.x`.
+- If the next release of main would get the same version as the hotfix, because main's unreleased commits are only fixes, add a `Release-As: X.(Y+1).0` footer to a commit on main.
+
 ## Scheduled recovery
 
 - `sync-shared-files.yml` opens PRs that update the shared files in each caller. Merge them to get disabled-auto-merge events and scheduled recovery.

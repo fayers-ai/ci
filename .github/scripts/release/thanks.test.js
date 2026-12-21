@@ -180,3 +180,19 @@ test('groups a real release-please PR body, keeping its header and footer', asyn
   assert.match(updated, /#### deps\n\n\* one /);
   assert.match(updated, /\n---\nThis PR was generated with \[Release Please\]/);
 });
+
+test('on an X.Y.x branch, credits a release against the previous tag of the same line and the release PR of that branch', async () => {
+  const releases = [
+    { id: 1, tag_name: 'v1.3.0', body: '' },
+    { id: 2, tag_name: 'v1.2.1', body: changelogLine(1, 'one') },
+    { id: 3, tag_name: 'v1.3.0-rc', body: '' },
+    { id: 4, tag_name: 'v1.2.0', body: '' },
+  ];
+  const github = fakeGithub({ releases, pr: { number: 9, body: changelogLine(1, 'one') }, commits: { a: [merged(human('alice'), 1)] } });
+  github.rest.pulls.list = async (params) => {
+    assert.equal(params.head, 'o:release-please--branches--1.2.x');
+    return { data: [{ number: 9, body: changelogLine(1, 'one') }] };
+  };
+  await thank({ github, core: fakeCore(), owner: 'o', repo: 'r', releaseTag: 'v1.2.1', branch: '1.2.x' });
+  assert.deepEqual(github.calls.compare, ['v1.2.0...v1.2.1', 'v1.2.1...1.2.x']);
+});
