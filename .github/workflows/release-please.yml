@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      target-branch:
+        description: Branch to release, defaults to the repository's default branch
+        required: false
+        type: string
+        default: ''
     secrets:
       APP_CLIENT_ID:
         required: false
@@ -23,12 +28,27 @@ on:
         required: false
 
 jobs:
+  branch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.branch.outputs.name }}
+    steps:
+      - id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository_owner }}/${{ inputs.repo }}
+          TARGET_BRANCH: ${{ inputs.target-branch }}
+        run: |
+          echo "name=${TARGET_BRANCH:-$(gh api "repos/$REPO" --jq .default_branch)}" >> "$GITHUB_OUTPUT"
   release:
+    needs: branch
     runs-on: ubuntu-latest
     permissions:
       contents: read
     concurrency:
-      group: release-please-${{ inputs.repo }}
+      group: release-please-${{ inputs.repo }}-${{ needs.branch.outputs.name }}
       cancel-in-progress: false
     steps:
       - id: releaser
@@ -46,6 +66,7 @@ jobs:
         uses: googleapis/release-please-action@v5
         with:
           token: ${{ steps.releaser.outputs.token }}
+          target-branch: ${{ needs.branch.outputs.name }}
           repo-url: ${{ github.repository_owner }}/${{ inputs.repo }}
       - uses: actions/checkout@v7
         with:
@@ -58,19 +79,21 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ inputs.repo }}
           RELEASE_TAG: ${{ steps.release-please.outputs.tag_name }}
+          BRANCH: ${{ needs.branch.outputs.name }}
         with:
           retries: 3
           github-token: ${{ steps.releaser.outputs.token }}
           script: |
             const { thank } = require('./.shared-automation/.github/scripts/release/thanks.js')
-            const { OWNER: owner, REPO: repo, RELEASE_TAG: releaseTag } = process.env
-            await thank({ github, core, owner, repo, releaseTag })
+            const { OWNER: owner, REPO: repo, RELEASE_TAG: releaseTag, BRANCH: branch } = process.env
+            await thank({ github, core, owner, repo, releaseTag, branch })
       - if: inputs.auto-merge
         env:
           GH_TOKEN: ${{ steps.releaser.outputs.token }}
           REPO: ${{ github.repository_owner }}/${{ inputs.repo }}
+          BRANCH: ${{ needs.branch.outputs.name }}
         run: |
-          number=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%/*}:release-please--branches--main" --jq '.[0].number // empty')
+          number=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%/*}:release-please--branches--${BRANCH}" --jq '.[0].number // empty')
           if [ -z "$number" ]; then
             echo "No open release PR"
             exit 0

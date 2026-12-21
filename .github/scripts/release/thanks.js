@@ -1,5 +1,5 @@
 const { groupByScope, groupNewestVersion } = require('./scopes.js');
-const { RELEASE_BRANCH } = require('../constants.js');
+const { RELEASE_BRANCH_PREFIX } = require('../constants.js');
 const { ownerLogin } = require('../../actions/pr-automation/tiers.js');
 const MARKER = '<!-- thanks -->';
 const PR_LINK = /\(\[#(\d+)\]\(([^)]+?)\/(?:issues|pull)\/\1\)\)/;
@@ -53,8 +53,8 @@ function annotate(body, credits) {
     .join('\n');
 }
 
-async function groupChangelog(github, { owner, repo }) {
-  const params = { owner, repo, path: CHANGELOG, ref: RELEASE_BRANCH };
+async function groupChangelog(github, { owner, repo, releaseBranch }) {
+  const params = { owner, repo, path: CHANGELOG, ref: releaseBranch };
   const { data } = await github.rest.repos.getContent(params);
   const current = Buffer.from(data.content, 'base64').toString('utf8');
   const content = groupNewestVersion(current);
@@ -63,7 +63,7 @@ async function groupChangelog(github, { owner, repo }) {
       owner,
       repo,
       path: CHANGELOG,
-      branch: RELEASE_BRANCH,
+      branch: releaseBranch,
       sha: data.sha,
       message: 'chore: group changelog by scope',
       content: Buffer.from(content).toString('base64'),
@@ -71,9 +71,18 @@ async function groupChangelog(github, { owner, repo }) {
   }
 }
 
-async function thank({ github, core, owner, repo, releaseTag }) {
+function sameLine(branch, releases) {
+  const line = /^(\d+)\.(\d+)\.x$/.exec(branch);
+  return line ? releases.filter((release) => release.tag_name.startsWith(`v${line[1]}.${line[2]}.`)) : releases;
+}
+
+async function thank({ github, core, owner, repo, releaseTag, branch = 'main' }) {
+  const releaseBranch = `${RELEASE_BRANCH_PREFIX}${branch}`;
   const { data } = await github.rest.repos.listReleases({ owner, repo, per_page: 100 });
-  const releases = data.filter((release) => !release.draft);
+  const releases = sameLine(
+    branch,
+    data.filter((release) => !release.draft),
+  );
   const index = releases.findIndex((release) => release.tag_name === releaseTag);
   if (index !== -1 && releases[index + 1]) {
     try {
@@ -90,10 +99,10 @@ async function thank({ github, core, owner, repo, releaseTag }) {
 
   const {
     data: [pr],
-  } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${RELEASE_BRANCH}` });
+  } = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${releaseBranch}` });
   if (pr && releases[0]) {
     try {
-      const credits = await prCredits(github, { owner, repo, base: releases[0].tag_name, head: 'main' });
+      const credits = await prCredits(github, { owner, repo, base: releases[0].tag_name, head: branch });
       const body = annotate(pr.body, credits);
       if (body !== pr.body) {
         await github.rest.pulls.update({ owner, repo, pull_number: pr.number, body });
@@ -102,7 +111,7 @@ async function thank({ github, core, owner, repo, releaseTag }) {
       core.warning(`Could not credit release authors: ${error.message}`);
     }
     try {
-      await groupChangelog(github, { owner, repo });
+      await groupChangelog(github, { owner, repo, releaseBranch });
     } catch (error) {
       core.warning(`Could not group the changelog: ${error.message}`);
     }
