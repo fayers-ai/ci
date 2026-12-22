@@ -52,6 +52,7 @@ const readConfig = (env, readFile = fs.readFileSync) => {
     jobs: positive(env, 'JOBS', 4),
     stateFile: env.STATE_FILE ?? '',
     recoverLookbackMs: number(env, 'RECOVER_LOOKBACK_MS', 15 * 60_000),
+    recoverIntervalMs: positive(env, 'RECOVER_INTERVAL_MS', 10 * 60_000),
   });
 };
 

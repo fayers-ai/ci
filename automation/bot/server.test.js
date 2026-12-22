@@ -129,12 +129,12 @@ test('unfinished names the running, coalesced and held deliveries until their jo
   let load;
   const recovering = receiver.recover(() => new Promise((resolve) => (load = resolve)));
   await post(url, '{"action":"other"}', { 'x-github-delivery': 'd-3' });
-  assert.deepEqual(receiver.unfinished(), ['d-1', 'd-2', 'd-3']);
+  assert.deepEqual([...receiver.unfinished().keys()], ['d-1', 'd-2', 'd-3']);
   load([]);
   await recovering;
   finish();
   await receiver.shutdown();
-  assert.deepEqual(receiver.unfinished(), []);
+  assert.equal(receiver.unfinished().size, 0);
 });
 
 test('shutdown waits for the job of a request still sending its body', async () => {
@@ -234,6 +234,22 @@ test('recover holds live events while it loads the missed ones, then queues the 
   assert.deepEqual(await recovering, { ok: true, replayed: 1, held: 2 });
   await receiver.shutdown();
   assert.deepEqual(jobs.map((job) => job.deliveryId), ['missed-a', 'live', 'missed-b']);
+});
+
+test('replay queues missed events beside live ones, keeps their arrival time, and queues none once it drains', async () => {
+  let finish;
+  const finished = new Promise((resolve) => (finish = resolve));
+  const { receiver, url } = await start({ repos: ['o/r'], dryRun: false }, { runJob: () => finished });
+  let load;
+  const replaying = receiver.replay(() => new Promise((resolve) => (load = resolve)));
+  assert.equal(await (await post(url, JSON.stringify(payload))).text(), 'queued');
+  load([{ eventName: 'pull_request', deliveryId: 'missed', payload, arrivedAt: 5 }]);
+  assert.deepEqual(await replaying, { ok: true, replayed: 1 });
+  assert.equal(receiver.unfinished().get('missed'), 5);
+  const stopped = receiver.shutdown();
+  assert.deepEqual(await receiver.replay(async () => [{ eventName: 'pull_request', deliveryId: 'late', payload }]), { ok: false, replayed: 0 });
+  finish();
+  await stopped;
 });
 
 test('a failed recovery is logged and the held events still run', async () => {

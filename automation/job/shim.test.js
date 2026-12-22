@@ -22,6 +22,7 @@ test('readConfig reads the settings with their defaults and fails on a missing r
     jobs: 4,
     stateFile: '',
     recoverLookbackMs: 900000,
+    recoverIntervalMs: 600000,
   });
   assert.equal(Object.isFrozen(config), true);
   assert.deepEqual(readConfig({ WEBHOOK_SECRET: 's', DRY_RUN: 'True' }).repos, []);
