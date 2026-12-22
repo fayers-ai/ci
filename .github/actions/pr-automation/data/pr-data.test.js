@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { tempDir } = require('../../../scripts/temp-dir.js');
-const { listFiles, listReviews, isSet, markSet } = require('./pr-data.js');
+const { load, listFiles, listReviews, isSet, markSet } = require('./pr-data.js');
 const { syncUnblocked } = require('../../blocked/blocked.js');
 
 const named = (name) => Object.defineProperty(() => {}, 'name', { value: name });
@@ -39,6 +39,13 @@ test('lists files and reviews once per client and in later steps of the run', as
     delete process.env.RUNNER_TEMP;
     delete process.env.PR_DATA_CACHE;
   }
+});
+
+test('load reads an undefined result again', async () => {
+  const results = [undefined, 'found', 'later'];
+  const github = {};
+  const read = () => load(github, 'key', async () => results.shift());
+  assert.deepEqual([await read(), await read(), await read()], [undefined, 'found', 'found']);
 });
 
 test('syncUnblocked writes an unchanged status once per run', async () => {

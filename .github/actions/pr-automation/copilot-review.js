@@ -2,7 +2,7 @@ const { findPullRequest } = require('./sync-project-status.js');
 const { COPILOT_REVIEWER } = require('../../scripts/constants.js');
 const { ownerLogin, TIERS } = require('./tiers.js');
 const { ensureLabel, addLabels, removeLabel } = require('./label-pr.js');
-const { listReviews } = require('./data/pr-data.js');
+const { listReviews, listStatuses } = require('./data/pr-data.js');
 const { statusTier } = require('./tier/status.js');
 
 const COPILOT_LOGINS = ['copilot', COPILOT_REVIEWER];
@@ -203,16 +203,16 @@ async function demoteHumanTier({ github, context, core, pr, names, target }) {
   return [...names.filter((name) => name !== human.name), agent.name];
 }
 
-/** Whether the commit has a `local-review` success status, which `llm-prompts contribute ready` posts after a clean local review loop. */
-async function hasLocalReview(github, context, ref) {
+/** Whether the commit's newest `local-review` status is a success, which `llm-prompts contribute ready` posts after a clean local review loop. */
+async function hasLocalReview(github, context, ref, head) {
   let statuses;
   try {
-    ({ data: { statuses } } = await github.rest.repos.getCombinedStatusForRef({ ...context.repo, ref }));
+    statuses = await listStatuses(github, context.repo, ref, head);
   } catch (error) {
     if (error.status) return false;
     throw error;
   }
-  return statuses.some((status) => status.context === LOCAL_REVIEW_CONTEXT && status.state === 'success');
+  return statuses.find((status) => status.context === LOCAL_REVIEW_CONTEXT)?.state === 'success';
 }
 
 /** The value `read` gives the PR head, or with `kept` the first value it gives the latest of up to `LOCAL_REVIEW_LOOKBACK` distinct earlier heads whose diff every branch move since kept, or undefined. */
@@ -233,7 +233,7 @@ async function keptHeadValue({ github, context, pr }, read, kept = true) {
 }
 
 /** Whether the PR head, or with `kept` an earlier head as `keptHeadValue` allows, has a `local-review` success status. */
-const localReviewed = async ({ github, context, pr, kept = false }) => Boolean(await keptHeadValue({ github, context, pr }, async (ref) => (await hasLocalReview(github, context, ref)) || undefined, kept));
+const localReviewed = async ({ github, context, pr, kept = false }) => Boolean(await keptHeadValue({ github, context, pr }, async (ref) => (await hasLocalReview(github, context, ref, pr.head.sha)) || undefined, kept));
 
 /** The tier label name a trusted `review-tier` status sets on the PR head or a kept earlier head, or undefined. */
 const reviewTier = ({ github, context, pr }) => statusTier({ github, context, pr }, keptHeadValue);

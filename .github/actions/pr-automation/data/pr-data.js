@@ -24,7 +24,7 @@ function writeCached(key, value) {
   }
 }
 
-/** Lists once per run: in memory per client, and in a file in RUNNER_TEMP when PR_DATA_CACHE is set, so later steps of the job reuse it. */
+/** Lists once per run: in memory per client, and in a file in RUNNER_TEMP when PR_DATA_CACHE is set, so later steps of the job reuse it. An undefined result is not kept. */
 function load(github, key, list) {
   if (!memo.has(github)) memo.set(github, new Map());
   const loaded = memo.get(github);
@@ -33,6 +33,7 @@ function load(github, key, list) {
       const cached = readCached(key);
       if (cached) return cached;
       const items = await list();
+      if (items === undefined) loaded.delete(key);
       writeCached(key, items);
       return items;
     })());
@@ -45,9 +46,15 @@ const listFiles = (github, repo, number, sha = '') => load(github, `${repo.owner
 
 const listReviews = (github, repo, number) => load(github, `${repo.owner}/${repo.repo}#${number}-reviews`, () => github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: number, per_page: 100 }));
 
+/** The commit statuses of a commit, newest first. Those of a PR's `head` are read anew each time, as one can arrive during the run. */
+function listStatuses(github, repo, sha, head) {
+  const list = () => github.paginate(github.rest.repos.listCommitStatusesForRef, { ...repo, ref: sha, per_page: 100 });
+  return sha === head ? list() : load(github, `${repo.owner}/${repo.repo}-statuses-${sha}`, list);
+}
+
 /** Whether this run already set the same value under key. */
 const isSet = (key, value) => readCached(key) === JSON.stringify(value);
 
 const markSet = (key, value) => writeCached(key, JSON.stringify(value));
 
-module.exports = { listFiles, listReviews, isSet, markSet };
+module.exports = { load, listStatuses, listFiles, listReviews, isSet, markSet };

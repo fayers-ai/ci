@@ -3,7 +3,7 @@ const { copilotHold, isCopilotReview, isContributorPr, contributorWait, copilotW
 const { ownerTierLabels } = require('./tier/labels.js'), { withAgentApproved } = require('./agent/approved.js');
 const { syncLabel, PENDING_APPROVAL_LABEL } = require('./label-pr.js');
 const { fetchHasUnresolvedThreads } = require('./threads/threads.js');
-const { listFiles, listReviews } = require('./data/pr-data.js');
+const { load, listFiles, listReviews } = require('./data/pr-data.js');
 const { APPROVAL_COMMENT, ownerLogin, NEEDS_TIER_LABEL, tierResult } = require('./tiers.js');
 const { RELEASE_BRANCH, SHARED_FILES_BRANCH, RENOVATE_SAFE_BRANCHES } = require('../../scripts/constants.js');
 const { apps } = require('../../repos.json');
@@ -68,8 +68,12 @@ const latestReviews = (reviews) => new Map(reviews.filter(({ state }) => !IGNORE
 const isSafeBotPr = (pr) => Object.hasOwn(SAFE_BOT_BRANCHES, pr.user.login) && SAFE_BOT_BRANCHES[pr.user.login].includes(pr.head.ref);
 
 /** The newest branch moves that chain each move's after to the next move's before up to the head, oldest first, and whether they are the whole branch history, or undefined when unreadable or no move set the head. */
-async function headChain(github, pr) {
+function headChain(github, pr) {
   if (!pr.head.repo) return undefined;
+  return load(github, `${pr.head.repo.owner.login}/${pr.head.repo.name}-moves-${pr.head.ref}-${pr.head.sha}`, () => readHeadChain(github, pr));
+}
+
+async function readHeadChain(github, pr) {
   let data;
   try {
     ({ data } = await github.rest.repos.listActivities({ owner: pr.head.repo.owner.login, repo: pr.head.repo.name, ref: pr.head.ref, per_page: MOVE_LIMIT }));
@@ -141,7 +145,9 @@ async function diffKept(github, context, pr, moves) {
 const changedLines = ({ patch, sha }, context = false) => patch?.split('\n').filter((line) => (context ? /^([-+ \\]|@@)/ : /^([-+]|@@)/).test(line)).map((line) => line.replace(/^@@ [^@]*@@.*/, '@@')) ?? [sha];
 
 /** The merge-base and files of a comparison, or undefined when unreadable. */
-async function compareFiles(github, context, basehead) {
+const compareFiles = (github, context, basehead) => load(github, `${context.repo.owner}/${context.repo.repo}-compare-${basehead}`, () => readComparison(github, context, basehead));
+
+async function readComparison(github, context, basehead) {
   let mergeBase;
   try {
     const files = await github.paginate(github.rest.repos.compareCommitsWithBasehead, { ...context.repo, basehead, per_page: 100 }, ({ data }) => {
