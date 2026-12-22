@@ -4,7 +4,7 @@ const { readConfig, applyProcessEnv, withJobEnv, jobArgs, jobTokens, relayJob } 
 const { createTokenSource, repoScope } = require('../job/token.js');
 const { createClients, createUsage } = require('../job/client.js');
 const { createSwitch, readVariable } = require('../job/switch.js');
-const { missedEvents, createMark } = require('./recover.js');
+const { createMark, createScan } = require('./recover.js');
 
 const log = (line) => console.log(line);
 
@@ -38,14 +38,7 @@ const main = async () => {
   const switchClient = createClients({ create, tokenSource, log });
   const isLive = config.dryRun ? async () => false : createSwitch({ read: readVariable(async (fullName) => switchClient(repoScope(fullName))) });
   const receiver = createReceiver({ config, runJob, isLive, log });
-  const mark = createMark({ stateFile: config.stateFile, lookbackMs: config.recoverLookbackMs, startedAt: Date.now() });
-  const saveMark = (save) => {
-    try {
-      save();
-    } catch (error) {
-      log(`could not save the recovery mark: ${error.message}`);
-    }
-  };
+  const mark = createMark({ stateFile: config.stateFile, lookbackMs: config.recoverLookbackMs, startedAt: Date.now(), log });
   await new Promise((resolve) => receiver.server.listen(config.port, resolve));
   log(`listening on ${config.port}${config.dryRun ? ' (dry run)' : ''}, repos: ${config.repos.join(', ') || 'none'}`);
   const stop = async (signal) => {
@@ -53,16 +46,23 @@ const main = async () => {
     const timeout = new Promise((resolve) => setTimeout(resolve, config.shutdownMs, 'timeout').unref());
     const result = await Promise.race([receiver.shutdown().then(() => 'drained'), timeout]);
     log(`shutdown ${result}`);
-    if (result === 'timeout' && !config.dryRun) saveMark(() => mark.saveUnfinished(receiver.unfinished()));
+    if (result === 'timeout' && !config.dryRun) mark.saveUnfinished(receiver.unfinished());
     process.exit(result === 'drained' ? 0 : 1);
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
   if (!config.dryRun) {
-    const { ok, replayed, held } = await receiver.recover(() => missedEvents(tokenSource.appGet, mark.since, mark.unfinished));
-    // A failed recovery keeps the old mark, so the next start reads the same deliveries again.
-    if (ok) saveMark(mark.save);
-    log(`recovered ${replayed} missed deliveries since ${new Date(mark.since).toISOString()}, then ${held} held`);
+    const scan = createScan({ appGet: tokenSource.appGet, mark });
+    const since = new Date(mark.since()).toISOString();
+    const { replayed, held } = await scan(receiver.recover);
+    log(`recovered ${replayed} missed deliveries since ${since}, then ${held} held`);
+    // Scanning while it runs replays a missed delivery soon, and leaves the next start little to read.
+    const again = async () => {
+      const result = await scan(receiver.replay);
+      if (result.replayed) log(`recovered ${result.replayed} missed deliveries`);
+      setTimeout(again, config.recoverIntervalMs).unref();
+    };
+    setTimeout(again, config.recoverIntervalMs).unref();
   }
 };
 

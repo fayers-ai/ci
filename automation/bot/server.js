@@ -132,7 +132,7 @@ const createHold = (acceptNow, log) => {
   return {
     accept(event) {
       if (!held) return acceptNow(event);
-      held.push(event);
+      held.push({ arrivedAt: Date.now(), ...event });
       return 'held';
     },
     recover(load) {
@@ -140,7 +140,37 @@ const createHold = (acceptNow, log) => {
       return recovering;
     },
     done: () => recovering,
-    ids: () => (held ?? []).map((event) => event.deliveryId),
+    ids: () => (held ?? []).map((event) => [event.deliveryId, event.arrivedAt]),
+  };
+};
+
+/**
+ * Queues the events that `load` reads while live ones keep running, but not one that also arrived live meanwhile. A failed
+ * `load` is logged, and the result's `ok` is false then or once the receiver drains.
+ */
+const createReplay = (acceptNow, isDraining, log) => {
+  let live;
+  return {
+    /** `accept`, noting each live delivery it takes. */
+    noting: (accept) => (event) => {
+      live?.add(event.deliveryId);
+      return accept(event);
+    },
+    async run(load) {
+      live = new Set();
+      try {
+        const events = await load();
+        if (isDraining()) return { ok: false, replayed: 0 };
+        const missed = events.filter((event) => !live.has(event.deliveryId));
+        for (const event of missed) acceptNow(event);
+        return { ok: true, replayed: missed.length };
+      } catch (error) {
+        log(`recovery failed: ${error.message}`);
+        return { ok: false, replayed: 0 };
+      } finally {
+        live = undefined;
+      }
+    },
   };
 };
 
@@ -179,7 +209,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
   const limit = createLimit(config.jobs ?? 1);
   const enabled = new Set(config.repos);
   const read = createBodyReader(maxBytes, maxReading);
-  const unfinished = new Set();
+  const unfinished = new Map();
   let draining = false;
 
   const execute = async (job, key, token) => {
@@ -189,7 +219,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
 
   const merger = createMerger((job) => plan({ ...job, inputs: dryRunInputs(job.inputs, config) }, withExtraSteps(job.extraSteps)));
 
-  const acceptNow = ({ eventName, deliveryId, payload }) => {
+  const acceptNow = ({ eventName, deliveryId, payload, arrivedAt = Date.now() }) => {
     const args = toPipelineArgs(eventName, payload);
     if (!args) return 'ignored';
     if (!enabled.has(String(payload.repository?.full_name).toLowerCase())) return 'not enabled';
@@ -197,7 +227,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
     const token = coalesceToken(eventName, payload);
     const status = queue.isPending(key, token) ? 'coalesced' : 'queued';
     const job = merger.add(`${key}\n${token}`, { deliveryId, ...args }, status === 'coalesced');
-    unfinished.add(deliveryId);
+    unfinished.set(deliveryId, arrivedAt);
     queue
       .add(key, () => execute(merger.take(job), key, token), { coalesce: token })
       .catch((error) => log(`job ${deliveryId} ${key} failed: ${error.message}`))
@@ -206,15 +236,17 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
   };
 
   const hold = createHold(acceptNow, log);
-  const route = createRoute({ accept: hold.accept, read, secret: config.webhookSecret, isDraining: () => draining });
+  const replay = createReplay(acceptNow, () => draining, log);
+  const route = createRoute({ accept: replay.noting(hold.accept), read, secret: config.webhookSecret, isDraining: () => draining });
   const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, respond(route, log));
 
   return {
     server,
     draining: () => draining,
     recover: hold.recover,
-    /** The ids of the deliveries answered but not finished. */
-    unfinished: () => [...unfinished, ...hold.ids()],
+    replay: replay.run,
+    /** When each delivery answered but not finished arrived, by id. */
+    unfinished: () => new Map([...unfinished, ...hold.ids()]),
     /** Stops new events, closes the server and waits for every queued job. */
     async shutdown() {
       draining = true;
