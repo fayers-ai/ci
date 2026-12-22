@@ -884,6 +884,17 @@ test('a review-tier status of agent counts as review:human on a PR that changes 
   assert.deepEqual([f.calls.map(([, , state]) => state), tierLabelCalls(f)], [['pending'], [['addLabels', ['review:human']]]]);
 });
 
+test('a review-tier status of agent leaves the review:human that automation added to an ADR change, so the label does not flap', async () => {
+  const options = { files: ['docs/adr/0001-x.md'], labels: ['review:agent', 'review:human'], labelEvents: [['review:agent', OWNER, BEFORE], ['review:human', 'fayers-ai-bot[bot]', BEFORE]], tierStatuses: { abc: [['agent', OWNER]] } };
+  const f = tiered(options);
+  await gate(f);
+  assert.deepEqual(f.labelCalls.filter((call) => [call[1]].flat().some((name) => name.startsWith('review:'))), []);
+  assert.deepEqual(f.calls.map(([, , state]) => state), ['pending']);
+  const plain = tiered({ ...options, files: [OWNED_FILE] });
+  await gate(plain);
+  assert.deepEqual(plain.labelCalls.filter(([, name]) => name === 'review:human'), [['removeLabel', 'review:human']]);
+});
+
 test('a PR that changes no file in an adr folder keeps review:agent', async () => {
   const f = tiered({ author: OWNER, files: ['docs/adr-notes.md', 'src/adr/x.js'], labels: ['review:agent'], copilotApproved: true });
   await gate(f);

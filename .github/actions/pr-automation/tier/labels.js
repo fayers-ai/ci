@@ -8,13 +8,12 @@ const asHuman = (names) => names.map((name) => (name === AGENT ? HUMAN : name));
 
 /** The tier labels of a PR whose trusted `review-tier` status sets `tier`. The tier is the strictest of the status tier and the tier labels a person added, with review:human in place of review:agent on a PR that changes an adr folder. Automation mirrors the tier as a label and removes the other tier labels it added. The tier counts as review:human in place of review:agent while the head has no kept local-review success. */
 async function statusTierLabels({ github, context, core, pr, names, target }, tier) {
-  const added = [];
-  for (const name of names.filter((label) => Object.hasOwn(TIERS, label) && label !== tier)) {
-    if (await labelledByBot(github, target, name)) await removeLabel(github, core, target, name);
-    else added.push(name);
-  }
+  const [added, automated] = [[], []];
+  for (const name of names.filter((label) => Object.hasOwn(TIERS, label) && label !== tier)) ((await labelledByBot(github, target, name)) ? automated : added).push(name);
   const strictest = Object.keys(TIERS).findLast((name) => name === tier || added.includes(name));
   const effective = strictest === AGENT && (await changesAdr({ github, context, pr })) ? HUMAN : strictest;
+  // Removing the label of the effective tier would start a run that adds it again, and so on without end.
+  for (const name of automated.filter((label) => label !== effective)) await removeLabel(github, core, target, name);
   await syncLabel({ github, core, target, names, label: TIERS[effective].label, active: true });
   const result = [...names.filter((name) => !Object.hasOwn(TIERS, name)), effective];
   return effective === AGENT && !(await localReviewed({ github, context, pr, kept: true })) ? asHuman(result) : result;
