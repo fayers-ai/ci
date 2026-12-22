@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { createTokenSource } = require('./token.js');
+const { createTokenSource, repoScope, ownerScope, tokenOfScope } = require('./token.js');
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const HOUR = 3_600_000;
@@ -49,6 +49,7 @@ test('forOwner mints one token for every repo of the owner, apart from the repo 
   assert.equal(await tokens.forRepo('o/a'), 't1');
   assert.equal(await tokens.forRepo('o/b'), 't2');
   assert.deepEqual([await tokens.forOwner('O/a'), await tokens.forOwner('o/b')], ['t3', 't3']);
+  assert.deepEqual([await tokenOfScope(tokens, repoScope('o/b')), await tokenOfScope(tokens, ownerScope('o/b'))], ['t2', 't3']);
   assert.deepEqual(
     github.calls.map(({ body }) => body),
     [undefined, '{"repositories":["a"]}', '{"repositories":["b"]}', undefined],

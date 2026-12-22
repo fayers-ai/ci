@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { usesDependenciesToken } = require('../pipeline.js');
+const { repoScope, ownerScope } = require('./token.js');
 const prEvent = require('../../.github/actions/pr-event/pr-event.js');
 const { runInJob } = require('../../.github/actions/job-scope/job-scope.js');
 
@@ -100,11 +101,11 @@ const createCore = (log, exit = createExit()) => ({
   },
 });
 
-/** The tokens of one delivery: the event repo's token, and the owner's token only for a dependency check that searches the other repos. */
-const jobTokens = async (tokens, { payload, inputs }) => {
+/** The token scopes of one delivery: the event repo, and its owner only for a dependency check that searches the other repos. `getOctokit` takes a scope as its token. */
+const jobTokens = ({ payload, inputs }) => {
   const fullName = payload.repository.full_name;
-  const token = await tokens.forRepo(fullName);
-  return { githubToken: token, automationToken: token, dependenciesToken: usesDependenciesToken(inputs) ? await tokens.forOwner(fullName) : '' };
+  const token = repoScope(fullName);
+  return { githubToken: token, automationToken: token, dependenciesToken: usesDependenciesToken(inputs) ? ownerScope(fullName) : '' };
 };
 
 /** The `actions/github-script` arguments that `pipeline.run` takes, for one webhook delivery. */

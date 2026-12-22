@@ -1,7 +1,8 @@
 const pipeline = require('../pipeline.js');
 const { createReceiver } = require('./server.js');
 const { readConfig, applyProcessEnv, withJobEnv, jobArgs, jobTokens, relayJob } = require('../job/shim.js');
-const { createTokenSource } = require('../job/token.js');
+const { createTokenSource, repoScope } = require('../job/token.js');
+const { createClients, createUsage } = require('../job/client.js');
 const { createSwitch, readVariable } = require('../job/switch.js');
 const { missedEvents, createMark } = require('./recover.js');
 
@@ -14,19 +15,28 @@ const main = async () => {
   const config = readConfig(process.env);
   applyProcessEnv(config);
   const { getOctokit: octokit } = await import('@actions/github');
-  const getOctokit = (token) => octokit(token, { retry: RETRY });
+  const { retry } = await import('@octokit/plugin-retry');
+  const create = (token, options) => octokit(token, { ...options, retry: RETRY }, retry);
   const tokenSource = config.dryRun ? undefined : createTokenSource({ appId: config.appId, privateKey: config.privateKey });
 
   const runJob = async (job) => {
-    const tokens = await jobTokens(tokenSource, job);
+    const tokens = jobTokens(job);
     const jobLog = (line) => log(`[${job.deliveryId}] ${line}`);
-    await withJobEnv(async () => {
-      const inputs = await relayJob(job, { github: getOctokit(tokens.githubToken), log: jobLog });
-      if (inputs) await pipeline.run({ ...jobArgs({ ...job, inputs }, { tokens, config, getOctokit, log: jobLog }), steps: pipeline.withExtraSteps(job.extraSteps) });
-    });
+    const usage = createUsage();
+    const getOctokit = createClients({ create, tokenSource, log: jobLog, onReply: usage.onReply });
+    try {
+      await withJobEnv(async () => {
+        const inputs = await relayJob(job, { github: getOctokit(tokens.githubToken), log: jobLog });
+        if (inputs) await pipeline.run({ ...jobArgs({ ...job, inputs }, { tokens, config, getOctokit, log: jobLog }), steps: usage.track(pipeline.withExtraSteps(job.extraSteps)) });
+      });
+    } finally {
+      const summary = usage.summary();
+      if (summary) jobLog(summary);
+    }
   };
 
-  const isLive = config.dryRun ? async () => false : createSwitch({ read: readVariable(async (fullName) => getOctokit(await tokenSource.forRepo(fullName))) });
+  const switchClient = createClients({ create, tokenSource, log });
+  const isLive = config.dryRun ? async () => false : createSwitch({ read: readVariable(async (fullName) => switchClient(repoScope(fullName))) });
   const receiver = createReceiver({ config, runJob, isLive, log });
   const startedAt = Date.now();
   await new Promise((resolve) => receiver.server.listen(config.port, resolve));
