@@ -2,6 +2,8 @@
 
 Rules for changing this repo. The README is for users. Rules shared by every repo are in [.github/AGENTS.shared.md](https://github.com/fayers-ai/.github/blob/main/AGENTS.shared.md).
 
+MUST read the [fai design principles](https://github.com/fayers-ai/prompts/blob/main/docs/design/fai/README.md) and the [ADRs](https://github.com/fayers-ai/prompts/tree/main/docs/design/fai/adr) that apply before changing code.
+
 ## Tests
 
 ```sh
