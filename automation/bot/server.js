@@ -140,6 +140,7 @@ const createHold = (acceptNow, log) => {
       return recovering;
     },
     done: () => recovering,
+    ids: () => (held ?? []).map((event) => event.deliveryId),
   };
 };
 
@@ -154,6 +155,18 @@ const respond = (route, log) => (req, res) => {
   );
 };
 
+/** Routes a request to the health check or, as a signed event, to `accept`. */
+const createRoute =
+  ({ accept, read, secret, isDraining }) =>
+  async (req) => {
+    const path = new URL(req.url, 'http://receiver').pathname;
+    if (path === '/healthz' && req.method === 'GET') return [200, 'ok'];
+    if (path !== '/') throw new HttpError(404, 'not found');
+    if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
+    if (isDraining()) throw new HttpError(503, 'shutting down');
+    return [202, accept(parseEvent(req, await read(req), secret))];
+  };
+
 const dryRunInputs = (inputs, config) => ({ ...inputs, githubToken: 'dry-run', automationToken: 'dry-run', dependenciesToken: '', project: config.project, closedPrs: '' });
 
 /**
@@ -166,6 +179,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
   const limit = createLimit(config.jobs ?? 1);
   const enabled = new Set(config.repos);
   const read = createBodyReader(maxBytes, maxReading);
+  const unfinished = new Set();
   let draining = false;
 
   const execute = async (job, key, token) => {
@@ -183,28 +197,24 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
     const token = coalesceToken(eventName, payload);
     const status = queue.isPending(key, token) ? 'coalesced' : 'queued';
     const job = merger.add(`${key}\n${token}`, { deliveryId, ...args }, status === 'coalesced');
-    queue.add(key, () => execute(merger.take(job), key, token), { coalesce: token }).catch((error) => log(`job ${deliveryId} ${key} failed: ${error.message}`));
+    unfinished.add(deliveryId);
+    queue
+      .add(key, () => execute(merger.take(job), key, token), { coalesce: token })
+      .catch((error) => log(`job ${deliveryId} ${key} failed: ${error.message}`))
+      .finally(() => unfinished.delete(deliveryId));
     return status;
   };
 
   const hold = createHold(acceptNow, log);
-  const accept = hold.accept;
-
-  const route = async (req) => {
-    const path = new URL(req.url, 'http://receiver').pathname;
-    if (path === '/healthz' && req.method === 'GET') return [200, 'ok'];
-    if (path !== '/') throw new HttpError(404, 'not found');
-    if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
-    if (draining) throw new HttpError(503, 'shutting down');
-    return [202, accept(parseEvent(req, await read(req), config.webhookSecret))];
-  };
-
+  const route = createRoute({ accept: hold.accept, read, secret: config.webhookSecret, isDraining: () => draining });
   const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, respond(route, log));
 
   return {
     server,
     draining: () => draining,
     recover: hold.recover,
+    /** The ids of the deliveries answered but not finished. */
+    unfinished: () => [...unfinished, ...hold.ids()],
     /** Stops new events, closes the server and waits for every queued job. */
     async shutdown() {
       draining = true;
