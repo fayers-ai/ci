@@ -28,6 +28,16 @@ const appJwt = (appId, privateKey, nowMs) => {
   return `${unsigned}.${crypto.sign('sha256', Buffer.from(unsigned), privateKey).toString('base64url')}`;
 };
 
+/** A scope names the repos of a token, so a client can ask for a new one when its token expires. */
+const repoScope = (fullName) => `repo:${fullName}`;
+const ownerScope = (fullName) => `owner:${fullName}`;
+
+/** The token of a `repoScope` or `ownerScope`. */
+const tokenOfScope = (source, scope) => {
+  const [kind, fullName] = scope.split(':');
+  return kind === 'owner' ? source.forOwner(fullName) : source.forRepo(fullName);
+};
+
 const createTokenSource = ({ appId, privateKey, fetch = globalThis.fetch, now = Date.now, marginMs = EXPIRY_MARGIN_MS, delay = wait }) => {
   const installations = new Map();
   const tokens = new Map();
@@ -85,4 +95,4 @@ const createTokenSource = ({ appId, privateKey, fetch = globalThis.fetch, now = 
   };
 };
 
-module.exports = { createTokenSource };
+module.exports = { createTokenSource, repoScope, ownerScope, tokenOfScope };

@@ -112,6 +112,23 @@ test('shutdown marks the receiver draining and waits for queued jobs', async () 
   assert.equal(jobs.length, 1);
 });
 
+test('unfinished names the running, coalesced and held deliveries until their jobs end', async () => {
+  let finish;
+  const { receiver, url } = await start({ repos: ['o/r'], dryRun: false, coalesceMs: 20 }, { runJob: () => new Promise((resolve) => (finish = resolve)) });
+  await post(url, JSON.stringify(payload));
+  await post(url, JSON.stringify(payload), { 'x-github-delivery': 'd-2' });
+  while (!finish) await new Promise((resolve) => setTimeout(resolve, 5));
+  let load;
+  const recovering = receiver.recover(() => new Promise((resolve) => (load = resolve)));
+  await post(url, '{"action":"other"}', { 'x-github-delivery': 'd-3' });
+  assert.deepEqual(receiver.unfinished(), ['d-1', 'd-2', 'd-3']);
+  load([]);
+  await recovering;
+  finish();
+  await receiver.shutdown();
+  assert.deepEqual(receiver.unfinished(), []);
+});
+
 test('shutdown waits for the job of a request still sending its body', async () => {
   const jobs = [];
   const runJob = async (job) => {

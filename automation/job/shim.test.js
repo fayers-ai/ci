@@ -82,11 +82,10 @@ test('jobArgs builds the github-script arguments of one delivery', async () => {
   }
 });
 
-test('jobTokens gives a token of the event repo, and the owner token only to a dependency check that searches the other repos', async () => {
-  const tokens = { forRepo: async (name) => `repo ${name}`, forOwner: async (name) => `owner ${name}` };
+test('jobTokens gives the scope of the event repo, and the owner scope only to a dependency check that searches the other repos', () => {
   const job = (eventAction) => ({ payload: { repository: { full_name: 'o/r' } }, inputs: { eventName: 'pull_request', eventAction } });
-  assert.deepEqual(await jobTokens(tokens, job('opened')), { githubToken: 'repo o/r', automationToken: 'repo o/r', dependenciesToken: '' });
-  assert.equal((await jobTokens(tokens, job('closed'))).dependenciesToken, 'owner o/r');
+  assert.deepEqual(jobTokens(job('opened')), { githubToken: 'repo:o/r', automationToken: 'repo:o/r', dependenciesToken: '' });
+  assert.equal(jobTokens(job('closed')).dependenciesToken, 'owner:o/r');
 });
 
 test('a check_run delivery lists the open PRs of the default branch to label conflicts', async () => {

@@ -26,6 +26,18 @@ test('createSwitch keeps each repo answer for the TTL and falls back to it when 
   await assert.rejects(failing('o/r'), /no answer yet/);
 });
 
+test('createSwitch shares one read between the calls made during it', async () => {
+  let reads = 0;
+  const isLive = createSwitch({
+    read: async () => {
+      reads += 1;
+      return true;
+    },
+  });
+  assert.deepEqual(await Promise.all([isLive('o/r'), isLive('O/R')]), [true, true]);
+  assert.equal(reads, 1);
+});
+
 test('readVariable is true only for a true BOT_AUTOMATION variable, and false when it is missing', async () => {
   const client = (result) => async () => ({
     rest: {
