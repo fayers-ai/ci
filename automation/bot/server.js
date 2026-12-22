@@ -144,17 +144,30 @@ const createHold = (acceptNow, log) => {
   };
 };
 
-/** Queues the events that `load` reads while live ones keep running. A failed `load` is logged, and the result's `ok` is false then or once the receiver drains. */
-const createReplay = (acceptNow, isDraining, log) => async (load) => {
-  try {
-    const events = await load();
-    if (isDraining()) return { ok: false, replayed: 0 };
-    for (const event of events) acceptNow(event);
-    return { ok: true, replayed: events.length };
-  } catch (error) {
-    log(`recovery failed: ${error.message}`);
-    return { ok: false, replayed: 0 };
-  }
+/**
+ * Queues the events that `load` reads while live ones keep running, but not one that also arrived live meanwhile. A failed
+ * `load` is logged, and the result's `ok` is false then or once the receiver drains.
+ */
+const createReplay = (acceptNow, isDraining, log) => {
+  let live;
+  return {
+    note: (deliveryId) => live?.add(deliveryId),
+    async run(load) {
+      live = new Set();
+      try {
+        const events = await load();
+        if (isDraining()) return { ok: false, replayed: 0 };
+        const missed = events.filter((event) => !live.has(event.deliveryId));
+        for (const event of missed) acceptNow(event);
+        return { ok: true, replayed: missed.length };
+      } catch (error) {
+        log(`recovery failed: ${error.message}`);
+        return { ok: false, replayed: 0 };
+      } finally {
+        live = undefined;
+      }
+    },
+  };
 };
 
 /** Answers a request with the `[status, text]` that `route` gives, or the status of its `HttpError`, else 500. */
@@ -219,14 +232,19 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
   };
 
   const hold = createHold(acceptNow, log);
-  const route = createRoute({ accept: hold.accept, read, secret: config.webhookSecret, isDraining: () => draining });
+  const replay = createReplay(acceptNow, () => draining, log);
+  const accept = (event) => {
+    replay.note(event.deliveryId);
+    return hold.accept(event);
+  };
+  const route = createRoute({ accept, read, secret: config.webhookSecret, isDraining: () => draining });
   const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, respond(route, log));
 
   return {
     server,
     draining: () => draining,
     recover: hold.recover,
-    replay: createReplay(acceptNow, () => draining, log),
+    replay: replay.run,
     /** When each delivery answered but not finished arrived, by id. */
     unfinished: () => new Map([...unfinished, ...hold.ids()]),
     /** Stops new events, closes the server and waits for every queued job. */

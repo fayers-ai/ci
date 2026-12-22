@@ -236,14 +236,14 @@ test('recover holds live events while it loads the missed ones, then queues the 
   assert.deepEqual(jobs.map((job) => job.deliveryId), ['missed-a', 'live', 'missed-b']);
 });
 
-test('replay queues missed events beside live ones, keeps their arrival time, and queues none once it drains', async () => {
+test('replay queues missed events beside live ones but not one that also arrived live, keeps their arrival time, and queues none once it drains', async () => {
   let finish;
   const finished = new Promise((resolve) => (finish = resolve));
   const { receiver, url } = await start({ repos: ['o/r'], dryRun: false }, { runJob: () => finished });
   let load;
   const replaying = receiver.replay(() => new Promise((resolve) => (load = resolve)));
   assert.equal(await (await post(url, JSON.stringify(payload))).text(), 'queued');
-  load([{ eventName: 'pull_request', deliveryId: 'missed', payload, arrivedAt: 5 }]);
+  load(['missed', 'd-1'].map((deliveryId) => ({ eventName: 'pull_request', deliveryId, payload, arrivedAt: 5 })));
   assert.deepEqual(await replaying, { ok: true, replayed: 1 });
   assert.equal(receiver.unfinished().get('missed'), 5);
   const stopped = receiver.shutdown();
