@@ -114,10 +114,18 @@ test('shutdown marks the receiver draining and waits for queued jobs', async () 
 
 test('unfinished names the running, coalesced and held deliveries until their jobs end', async () => {
   let finish;
-  const { receiver, url } = await start({ repos: ['o/r'], dryRun: false, coalesceMs: 20 }, { runJob: () => new Promise((resolve) => (finish = resolve)) });
+  let begin;
+  const finished = new Promise((resolve) => (finish = resolve));
+  const begun = new Promise((resolve) => (begin = resolve));
+  // Every job waits on one promise, so the test ends whether or not the second delivery arrives in time to coalesce.
+  const runJob = () => {
+    begin();
+    return finished;
+  };
+  const { receiver, url } = await start({ repos: ['o/r'], dryRun: false, coalesceMs: 20 }, { runJob });
   await post(url, JSON.stringify(payload));
   await post(url, JSON.stringify(payload), { 'x-github-delivery': 'd-2' });
-  while (!finish) await new Promise((resolve) => setTimeout(resolve, 5));
+  await begun;
   let load;
   const recovering = receiver.recover(() => new Promise((resolve) => (load = resolve)));
   await post(url, '{"action":"other"}', { 'x-github-delivery': 'd-3' });

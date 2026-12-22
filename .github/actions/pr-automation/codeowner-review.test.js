@@ -39,7 +39,11 @@ function fixture({ author, files, reviews = [], labels = ['review:agent'], branc
           const state = typeof localReview === 'object' ? localReview?.[ref] : localReview;
           return { data: { statuses: state ? [{ context: 'local-review', state }] : [] } };
         },
-        listCommitStatusesForRef: { items: ({ ref }) => (tierStatuses[ref] ?? []).map(([description, login, state = 'success']) => ({ context: 'review-tier', state, description, creator: { login } })) },
+        listCommitStatusesForRef: { items: ({ ref }) => {
+          if (/^0+$/.test(ref)) throw Object.assign(new Error('No commit found'), { status: 422 });
+          const state = typeof localReview === 'object' ? localReview?.[ref] : localReview;
+          return [...(tierStatuses[ref] ?? []).map(([description, login, state = 'success']) => ({ context: 'review-tier', state, description, creator: { login } })), ...(state ? [{ context: 'local-review', state }] : [])];
+        } },
         getCollaboratorPermissionLevel: async ({ username }) => ({ data: { permission: collaborators[username] ?? permission } }),
         listActivities: async ({ owner, repo, ref, activity_type }) => ({ data: owner === 'owner' && repo === 'r' && ref === branch && !activity_type ? activities.map(([after, timestamp, type = 'push', before]) => ({ before, after, timestamp, activity_type: type })) : [] }),
         compareCommitsWithBasehead: async ({ owner, repo, basehead }) => {
@@ -488,30 +492,46 @@ test('a review on an older head does not hold when the push moved the same edit 
 
 test('review:agent falls back to review:human when an earlier-head lookup fails', async () => {
   const activities = [['old', BEFORE, 'branch_creation', '0'.repeat(40)], ['abc', PUSHED, 'force_push', 'old']];
-  for (const [name, method, ref] of [['activities', 'listActivities'], ['statuses', 'getCombinedStatusForRef', 'old']]) {
+  const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
+  for (const [name, fail] of [
+    ['activities', (repos) => (repos.listActivities = async () => Promise.reject(notFound()))],
+    ['statuses', ({ listCommitStatusesForRef: list }) => {
+      const { items } = list;
+      list.items = (args) => {
+        if (args.ref === 'old') throw notFound();
+        return items(args);
+      };
+    }],
+  ]) {
     const f = tiered({ labels: ['review:agent'], activities, localReview: { old: 'success' }, diffs: { abc: KEPT_DIFF, old: KEPT_DIFF } });
-    const original = f.github.rest.repos[method];
-    f.github.rest.repos[method] = async (args) => {
-      if (!ref || args.ref === ref) throw Object.assign(new Error('Not Found'), { status: 404 });
-      return original(args);
-    };
+    fail(f.github.rest.repos);
     await gate(f);
     assert.deepEqual(f.calls, [['abc', 'codeowner-review', 'pending']], name);
   }
 });
 
-test('the earlier-head lookup checks each earlier head once, up to a bound', async () => {
+test('the gate reads the branch moves and each earlier head once, up to a bound, and the head anew for each check', async () => {
   for (const [name, sha, most] of [['repeated heads', (index) => `h${index % 2}`, 3], ['many heads', (index) => `h${index}`, 10]]) {
     const activities = Array.from({ length: 40 }, (_, index) => [index === 39 ? 'abc' : sha(index), new Date(Date.UTC(2020, 0, 2, index)).toISOString(), 'push', index ? sha(index - 1) : 'x']);
     const f = tiered({ labels: ['review:agent'], activities, localReview: {} });
     const refs = [];
-    const original = f.github.rest.repos.getCombinedStatusForRef;
-    f.github.rest.repos.getCombinedStatusForRef = (args) => {
+    const { listCommitStatusesForRef: statuses, listActivities } = f.github.rest.repos;
+    const { items } = statuses;
+    statuses.items = (args) => {
       refs.push(args.ref);
-      return original(args);
+      return items(args);
+    };
+    let moves = 0;
+    f.github.rest.repos.listActivities = (args) => {
+      moves += 1;
+      return listActivities(args);
     };
     await gate(f);
-    assert.ok(refs.filter((ref) => ref !== 'abc').length <= most, `${name}: ${refs}`);
+    const earlier = refs.filter((ref) => ref !== 'abc');
+    assert.equal(new Set(earlier).size, earlier.length, `${name}: ${refs}`);
+    assert.ok(earlier.length > 0 && earlier.length <= most, `${name}: ${refs}`);
+    assert.ok(refs.length - earlier.length > 1, `${name}: ${refs}`);
+    assert.equal(moves, 1, name);
   }
 });
 
@@ -862,6 +882,17 @@ test('a review-tier status of agent counts as review:human on a PR that changes 
   const f = tiered({ labels: [], files: ['docs/adr/0001-x.md'], tierStatuses: { abc: [['agent', OWNER]] } });
   await gate(f);
   assert.deepEqual([f.calls.map(([, , state]) => state), tierLabelCalls(f)], [['pending'], [['addLabels', ['review:human']]]]);
+});
+
+test('a review-tier status of agent leaves the review:human that automation added to an ADR change, so the label does not flap', async () => {
+  const options = { files: ['docs/adr/0001-x.md'], labels: ['review:agent', 'review:human'], labelEvents: [['review:agent', OWNER, BEFORE], ['review:human', 'fayers-ai-bot[bot]', BEFORE]], tierStatuses: { abc: [['agent', OWNER]] } };
+  const f = tiered(options);
+  await gate(f);
+  assert.deepEqual(f.labelCalls.filter((call) => [call[1]].flat().some((name) => name.startsWith('review:'))), []);
+  assert.deepEqual(f.calls.map(([, , state]) => state), ['pending']);
+  const plain = tiered({ ...options, files: [OWNED_FILE] });
+  await gate(plain);
+  assert.deepEqual(plain.labelCalls.filter(([, name]) => name === 'review:human'), [['removeLabel', 'review:human']]);
 });
 
 test('a PR that changes no file in an adr folder keeps review:agent', async () => {
