@@ -151,7 +151,11 @@ const createHold = (acceptNow, log) => {
 const createReplay = (acceptNow, isDraining, log) => {
   let live;
   return {
-    note: (deliveryId) => live?.add(deliveryId),
+    /** `accept`, noting each live delivery it takes. */
+    noting: (accept) => (event) => {
+      live?.add(event.deliveryId);
+      return accept(event);
+    },
     async run(load) {
       live = new Set();
       try {
@@ -233,11 +237,7 @@ const createReceiver = ({ config, runJob, isLive = async () => true, log = conso
 
   const hold = createHold(acceptNow, log);
   const replay = createReplay(acceptNow, () => draining, log);
-  const accept = (event) => {
-    replay.note(event.deliveryId);
-    return hold.accept(event);
-  };
-  const route = createRoute({ accept, read, secret: config.webhookSecret, isDraining: () => draining });
+  const route = createRoute({ accept: replay.noting(hold.accept), read, secret: config.webhookSecret, isDraining: () => draining });
   const server = http.createServer({ requestTimeout: REQUEST_TIMEOUT_MS }, respond(route, log));
 
   return {
