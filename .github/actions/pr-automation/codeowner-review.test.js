@@ -466,6 +466,32 @@ test('an owner approved comment holds over a push that adds a file only when the
   }
 });
 
+test('an owner approved comment holds over a push that adds a hunk to an existing file only where the base branch changed it, and a voided approval names the files', async () => {
+  const old = [{ filename: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n+b' }, { filename: 'tests/t.py', status: 'modified', patch: '@@ -10,2 +10,2 @@\n-a\n+b' }];
+  const patched = (hunk) => [old[0], { ...old[1], patch: `${old[1].patch}\n${hunk}` }];
+  const base = (header) => [{ filename: 'tests/t.py', status: 'modified', patch: `${header}\n+x` }];
+  const options = { author: OWNER, labels: ['review:human'], comments: [[OWNER, 'approved', BEFORE]], activities: [['abc', PUSHED, 'force_push', 'old']], ...COPILOT_CHANGES };
+  for (const [name, abc, baseDiff, expected] of [
+    ['hunk the base changed', patched('@@ -20,1 +20,1 @@\n-c\n+d'), base('@@ -19,2 +19,3 @@'), 'success'],
+    ['hunk the base changed, before the approved hunk', [old[0], { ...old[1], patch: `@@ -2,1 +2,1 @@\n-c\n+d\n${old[1].patch}` }], base('@@ -1,2 +1,3 @@'), 'success'],
+    ['approved line repeated in a hunk the base changed', patched('@@ -20,1 +20,1 @@\n-c\n+b'), base('@@ -19,2 +19,3 @@'), 'pending'],
+    ['hunk the base did not change', patched('@@ -50,1 +50,1 @@\n-c\n+d'), base('@@ -19,2 +19,3 @@'), 'pending'],
+    ['hunk just after the base hunk', patched('@@ -22,1 +22,1 @@\n-c\n+d'), base('@@ -19,2 +20,2 @@'), 'pending'],
+    ['file the base did not change', [{ ...old[0], patch: '@@ -1 +1 @@\n+b\n+c' }, old[1]], base('@@ -1 +1 @@'), 'pending'],
+  ]) {
+    const f = tiered({ ...options, diffs: { abc, old, 'mb...mb2': baseDiff } });
+    f.github.rest.repos.createCommitStatus = async ({ state, description }) => f.calls.push([null, null, state, description]);
+    await gate(f);
+    const [[, , state, description]] = f.calls;
+    assert.equal(state, expected, name);
+    if (expected === 'pending') assert.match(description, /^Needs the owner to comment "approved"\. Changed since: /, name);
+  }
+  const f = tiered({ ...options, diffs: { abc: patched('@@ -50,1 +50,1 @@\n-c\n+d'), old, 'mb...mb2': base('@@ -19,2 +19,3 @@') } });
+  f.github.rest.repos.createCommitStatus = async ({ state, description }) => f.calls.push([null, null, state, description]);
+  await gate(f);
+  assert.match(f.calls[0][3], /Changed since: tests\/t\.py$/);
+});
+
 test('an owner approved comment does not hold over a merge into the head or a gap in the branch moves', async () => {
   const [EARLY, MERGED] = ['2019-12-31T00:00:00Z', '2020-01-01T12:00:00Z'];
   const changed = [{ ...KEPT_DIFF[0], patch: '@@ -1 +1 @@\n+c' }];
