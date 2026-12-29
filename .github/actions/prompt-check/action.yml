@@ -62,9 +62,7 @@ runs:
             if base.is_dir():
                 base_roots = [base] if core_source else [core, base]
                 head_roots = [head] if core_source else [core, head]
-                base_result = check(
-                    base_roots, vars_root=base if core_source else core
-                )
+                base_result = check(base_roots)
                 report = render_markdown(
                     compare(
                         base_result.artifacts,
