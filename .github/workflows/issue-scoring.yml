@@ -69,7 +69,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
-          uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score --write -R "$EVENT_REPO" "$ISSUE_NUMBER"
+          uvx --from "git+https://github.com/$PROMPTS@v1-final" fai-prompts issue score --write -R "$EVENT_REPO" "$ISSUE_NUMBER"
       - name: Fail without a token
         if: steps.app.outputs.token == ''
         run: |
@@ -129,10 +129,10 @@ jobs:
           if [ "$EVENT_NAME" = issues ] || [ "$SCHEDULE" = '43 * * * *' ]; then
             # Plan and write the dates from the stored scores.
             # shellcheck disable=SC2086
-            uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score --write --dates-only $REPO_ARGS
+            uvx --from "git+https://github.com/$PROMPTS@v1-final" fai-prompts issue score --write --dates-only $REPO_ARGS
           else
             # shellcheck disable=SC2086
-            uvx --from "git+https://github.com/$PROMPTS@main" fai-prompts issue score $REPO_ARGS --write --dates
+            uvx --from "git+https://github.com/$PROMPTS@v1-final" fai-prompts issue score $REPO_ARGS --write --dates
           fi
       - name: Fail without a token
         if: steps.app.outputs.token == ''

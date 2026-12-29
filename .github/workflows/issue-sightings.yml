@@ -53,15 +53,13 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install llm-prompts at its latest release
+      - name: Install llm-prompts at its last v1 commit
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
           OWNER: ${{ github.repository_owner }}
         run: |
           prompts="$(jq -r '.repos[] | select(.id == "prompts") | .repo' .github/repos.json)"
           package="$(jq -r '.repos[] | select(.id == "prompts") | .package' .github/repos.json)"
-          tag="$(gh release view -R "$OWNER/$prompts" --json tagName -q .tagName)"
-          uv tool install "$package @ git+https://github.com/$OWNER/$prompts.git@$tag"
+          uv tool install "$package @ git+https://github.com/$OWNER/$prompts.git@v1-final"
           bin="$(uv tool dir --bin)"
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/fai-prompts" issue score --help > /dev/null
