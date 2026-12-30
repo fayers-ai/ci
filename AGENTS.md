@@ -183,6 +183,8 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 ## Issue triage
 
 - `issue-triage.yml` runs daily and by `workflow_dispatch` (input `dry-run`), one run at a time. It runs `.github/scripts/issue-triage/triage.js`, which reads the open issues of every repo of the owner, closes duplicates, groups issues by topic under a parent issue, sets missing types and flags, proposes splits, and writes a summary issue in `GH_REPO`, the prompts repo. A dry run prints the summary and the planned changes and writes nothing.
+- Each grouping request ends with the open epics (issues with sub-issues) the run does not close, as many as fit in `BATCH_LIMIT`. A topic's issues with no open parent join the epic the model names from that list, or one of the same title in their repo. Otherwise they join an epic or open parent that holds more than half of the topic, else 3 or more of them get a new parent.
+- The run warns about the issues it leaves with no topic group and no open parent, epics aside.
 - It installs prompts at the `v1-final` tag, since later versions have no `issue` command. It reads the flag definitions from that package and scores each issue it flags with `fai-prompts issue score`.
 - It asks Claude Code when `CLAUDE_CODE_OAUTH_TOKEN` is set, then the OpenRouter models through pi with `OPENROUTER_API_KEY`. The run fails when both secrets are empty.
 - It mints its app token with `actions/create-github-app-token`, since the `app-token` action takes no permissions. The app needs issues write, organization projects write, pull requests read and issue fields read.

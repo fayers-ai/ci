@@ -4,6 +4,7 @@ const { refOf, urlOf, hasComment } = require('../refs.js');
 const TOPIC_MARKER = '<!-- triage-topic -->';
 // The org project that new topic parents join.
 const PROJECT_NUMBER = '1';
+const EPICS_HEADER = '\n\nExisting epics:';
 
 const isEpic = (issue) => Boolean(issue.subIssuesSummary?.total);
 
@@ -15,21 +16,54 @@ function parentIsOpen(issue, byUrl, views, run) {
   return views.get(url).state === 'OPEN';
 }
 
-// Each group of two or more issues gets a home. An epic member, or the open parent of a member, that holds more than half of the members is reused,
-// and only the loose members (no parent, no sub-issues) join it. Otherwise 2+ loose members get a new parent in the repo holding most of them.
-function plannedTopics(groups, issues, closed, run, dissolved = []) {
-  const gone = new Set(dissolved.filter((d) => d.close !== false).map((d) => urlOf(d.issue)));
+const closedParents = (dissolved) => new Set(dissolved.filter((d) => d.close !== false).map((d) => urlOf(d.issue)));
+
+// The epics the run does not close.
+function openEpics(issues, dissolved) {
+  const gone = closedParents(dissolved);
+  return issues.filter((i) => isEpic(i) && !gone.has(urlOf(i)));
+}
+
+// The list of epics the model may name, cut at whole lines to `room` characters.
+function epicList(issues, room) {
+  let list = EPICS_HEADER;
+  for (const epic of openEpics(issues, plannedDissolves(issues))) {
+    const line = `\nepic ${refOf(epic)}: ${epic.title}`;
+    if (list.length + line.length > room) break;
+    list += line;
+  }
+  return list === EPICS_HEADER ? '' : list;
+}
+
+// Tells whether an issue keeps an open parent after the dissolves.
+function parentCheck(issues, run, dissolved) {
+  const gone = closedParents(dissolved);
   const unlinked = new Set(dissolved.flatMap((d) => (d.children || []).map(urlOf)));
+  const byUrl = new Map(issues.map((i) => [urlOf(i), i]));
+  const views = new Map();
+  const kept = (issue) => issue.parent && !unlinked.has(urlOf(issue)) && !gone.has(issue.parent.url) && parentIsOpen(issue, byUrl, views, run);
+  return { kept, unlinked };
+}
+
+// The issues that end the run with no topic group and no open parent. An epic is a group of its own.
+function leftUngrouped(issues, groups, closed, run, dissolved) {
+  const grouped = new Set(groups.flatMap((g) => g.items.map((it) => it.ref)));
+  const { kept } = parentCheck(issues, run, dissolved);
+  return issues.filter((i) => !grouped.has(refOf(i)) && !closed.has(i) && !isEpic(i) && !kept(i));
+}
+
+// A group joins the epic the model named from the list, or the one of the same title in the repo holding most of its loose members (no open parent, no sub-issues).
+// Otherwise an epic member, or the open parent of a member, that holds more than half of the members is reused. Only loose members join a reused parent.
+// With neither, 3+ loose members get a new parent in the repo holding most of them.
+function plannedTopics(groups, issues, closed, run, dissolved = []) {
+  const { kept, unlinked } = parentCheck(issues, run, dissolved);
+  const epics = openEpics(issues, dissolved);
   const placed = new Set();
   const usedHomes = new Set();
   const byRef = new Map(issues.map((i) => [refOf(i), i]));
-  const byUrl = new Map(issues.map((i) => [urlOf(i), i]));
-  const views = new Map();
   const topics = [];
   for (const g of groups) {
     const members = g.items.map((it) => ({ issue: byRef.get(it.ref), reason: it.reason })).filter((m) => m.issue && !closed.has(m.issue) && !placed.has(urlOf(m.issue)));
-    if (members.length < 2) continue;
-    const kept = (issue) => issue.parent && !unlinked.has(urlOf(issue)) && !gone.has(issue.parent.url) && parentIsOpen(issue, byUrl, views, run);
     const homes = new Map();
     const hold = (url) => homes.set(url, (homes.get(url) || 0) + 1);
     for (const { issue } of members) {
@@ -37,17 +71,21 @@ function plannedTopics(groups, issues, closed, run, dissolved = []) {
       if (kept(issue) && !usedHomes.has(issue.parent.url)) hold(issue.parent.url);
     }
     const loose = members.filter((m) => !kept(m.issue) && !isEpic(m.issue));
-    const [home, count] = [...homes].sort((a, b) => b[1] - a[1])[0] || [];
-    const reuse = count > members.length / 2;
-    if (!reuse && loose.length < 2) continue;
+    if (!loose.length) continue;
     const repos = new Map();
     for (const m of loose) repos.set(m.issue.repo, (repos.get(m.issue.repo) || 0) + 1);
-    const repo = [...repos].sort((a, b) => b[1] - a[1])[0];
+    const repo = [...repos].sort((a, b) => b[1] - a[1])[0][0];
+    const named = epics.find((e) => refOf(e) === g.epic);
+    const epic = named && (epics.find((e) => e.repo === repo && e.title === named.title) || named);
+    if (!epic && members.length < 2) continue;
+    const [home, count] = [...homes].sort((a, b) => b[1] - a[1])[0] || [];
+    const parent = epic ? urlOf(epic) : count > members.length / 2 ? home : null;
+    if (!parent && loose.length < 3) continue;
     const links = loose.map((m) => urlOf(m.issue));
-    const joined = reuse ? members.filter((m) => links.includes(urlOf(m.issue)) || urlOf(m.issue) === home || (m.issue.parent?.url === home && !unlinked.has(urlOf(m.issue)))) : loose;
-    if (reuse) usedHomes.add(home);
+    const joined = parent ? members.filter((m) => links.includes(urlOf(m.issue)) || urlOf(m.issue) === parent || (m.issue.parent?.url === parent && !unlinked.has(urlOf(m.issue)))) : loose;
+    if (parent) usedHomes.add(parent);
     for (const m of joined) placed.add(urlOf(m.issue));
-    topics.push({ title: g.title, description: g.description.join(' '), members: joined, links, repo: repo?.[0], parent: reuse ? home : null });
+    topics.push({ title: g.title, description: g.description.join(' '), members: loose, links, repo, parent });
   }
   return topics;
 }
@@ -151,4 +189,4 @@ function createdParents(topics) {
   return found.filter(([, m]) => m).map(([t, m]) => ({ repo: m[1], number: Number(m[2]), title: t.title, body: topicBody(t), labels: [] }));
 }
 
-module.exports = { TOPIC_MARKER, plannedTopics, applyTopics, createdParents, plannedDissolves, applyDissolves };
+module.exports = { TOPIC_MARKER, epicList, leftUngrouped, plannedTopics, applyTopics, createdParents, plannedDissolves, applyDissolves };
