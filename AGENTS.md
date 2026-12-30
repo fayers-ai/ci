@@ -7,7 +7,7 @@ MUST read the [fai design principles](https://github.com/fayers-ai/prompts/blob/
 ## Tests
 
 ```sh
-SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js automation/*.test.js automation/*/*.test.js
+SHARED_ROOT=<fayers-ai/.github checkout> node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js .github/scripts/*/*/*.test.js automation/*.test.js automation/*/*.test.js
 ```
 
 `just test` runs the same command without `SHARED_ROOT`.
@@ -179,6 +179,14 @@ CI also runs `npx --yes "@biomejs/biome@<version>" check --error-on-warnings`, w
 - A row whose marker is only on closed issues is skipped, with no score and no new issue. A matched open issue gets `issue score --times-seen N`, where N counts the installs seen since the issue's `createdAt`, or the whole window when it has the `from-telemetry` label. The command never lowers the value.
 - A row with no issue is filed with `--effort-flag 'Open design'`, the `from-telemetry` label, the marker, the row's `kind` as `--flag`, and the title `<kind>: <component>` with mentions, references and markup removed and at most 80 characters. A run files at most 5 issues, the most seen first, and one install is enough.
 - A failed command does not stop the others, and the run fails after them.
+
+## Issue triage
+
+- `issue-triage.yml` runs daily and by `workflow_dispatch` (input `dry-run`), one run at a time. It runs `.github/scripts/issue-triage/triage.js`, which reads the open issues of every repo of the owner, closes duplicates, groups issues by topic under a parent issue, sets missing types and flags, proposes splits, and writes a summary issue in `GH_REPO`, the prompts repo. A dry run prints the summary and the planned changes and writes nothing.
+- It installs prompts at the `v1-final` tag, since later versions have no `issue` command. It reads the flag definitions from that package and scores each issue it flags with `fai-prompts issue score`.
+- It asks Claude Code when `CLAUDE_CODE_OAUTH_TOKEN` is set, then the OpenRouter models through pi with `OPENROUTER_API_KEY`. The run fails when both secrets are empty.
+- It mints its app token with `actions/create-github-app-token`, since the `app-token` action takes no permissions. The app needs issues write, organization projects write, pull requests read and issue fields read.
+- `biome.json` turns the complexity rule off for `changes/*.js`, `triage.js` and `model/usage.js`, and the function length rule off for `triage.js`, since they are tested code moved from fayers-ai/prompts.
 
 ## Name check
 

@@ -18,3 +18,8 @@ paths:
   .github/workflows/pr-event.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  # shortcut: actionlint 1.7.12 lacks the create-github-app-token client-id input, drop this when a release adds it
+  .github/workflows/issue-triage.yml:
+    ignore:
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'

@@ -15,4 +15,4 @@ biome:
     npx --yes "@biomejs/biome@${BASH_REMATCH[1]}" check --error-on-warnings
 
 test:
-    node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js automation/*.test.js automation/*/*.test.js
+    node --test .github/actions/*/*.test.js .github/actions/*/*/*.test.js .github/scripts/*.test.js .github/scripts/*/*.test.js .github/scripts/*/*/*.test.js automation/*.test.js automation/*/*.test.js

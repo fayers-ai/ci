@@ -382,6 +382,7 @@ test('every setup-uv call saves its cache only on main', () => {
     ['.github', 'actions', 'repo-refs', 'action.yml'],
     ['.github', 'workflows', 'upgrade-smoke.yml'],
     ['.github', 'workflows', 'issue-sightings.yml'],
+    ['.github', 'workflows', 'issue-triage.yml'],
   ];
   for (const file of files) {
     const text = read(...file);
@@ -398,6 +399,20 @@ test('issue-sightings.yml runs daily in the posthog-sync environment, one run at
   assert.match(sightings, /environment: posthog-sync\n {4}permissions:\n {6}contents: read\n {6}id-token: write\n/);
   assert.match(sightings, /\[\.repos\[\]\.repo, \.ci, \.shared\]/);
   assert.doesNotMatch(sightings, /POSTHOG/);
+});
+
+test('issue-triage.yml runs daily with an optional dry run, prompts v1-final and an app token that can write issues and the project', () => {
+  const triage = read('.github', 'workflows', 'issue-triage.yml');
+  assert.match(triage, /cron: '17 6 \* \* \*'/);
+  assert.match(triage, /TRIAGE_DRY_RUN: \$\{\{ inputs\.dry-run \}\}/);
+  assert.match(triage, /GH_REPO: \$\{\{ steps\.repos\.outputs\.prompts \}\}/);
+  assert.match(triage, /^permissions: \{\}$/m);
+  assert.match(triage, /concurrency:\n {2}group: issue-triage\n {2}cancel-in-progress: false/);
+  assert.match(triage, /git\+https:\/\/github\.com\/\$PROMPTS\.git@v1-final"/);
+  assert.match(triage, /INPUT_PERMISSION-ISSUE-FIELDS: read\n/);
+  assert.match(triage, / {10}permission-issues: write\n {10}permission-organization-projects: write\n {10}permission-pull-requests: read\n/);
+  assert.match(triage, /HAS_KEY: \$\{\{ secrets\.OPENROUTER_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != '' \}\}/);
+  assert.doesNotMatch(triage, /github\.token|continue-on-error/);
 });
 
 test('setup caches the pnpm store explicitly and saves it only on main', () => {
