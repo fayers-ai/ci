@@ -218,7 +218,7 @@ test('a duplicate pair in different repos is dropped with a warning and both iss
   const cases = `  *--search*) echo '[]' ;;
   api*) printf 'org/a\\norg/b\\n' ;;
   *--limit*) echo '${JSON.stringify(listed)}' ;;`;
-  const out = '## Duplicates\n- org/b#2 duplicate of org/a#1: same change\n## Other\n- org/a#1 a: x\n';
+  const out = '## Duplicates\n- org/b#2 duplicate of org/a#1: same change\n## Other\n- org/a#1 a: x\n- org/b#1 a: y\n';
   const log = fakeTools(t, cases, out);
   const logs = [];
   t.mock.method(console, 'log', (m) => logs.push(String(m)));
@@ -226,7 +226,7 @@ test('a duplicate pair in different repos is dropped with a warning and both iss
   const calls = fs.readFileSync(log, 'utf8');
   assert.doesNotMatch(calls, /^issue close /m);
   assert.ok(logs.some((l) => /::warning::.*different repos/.test(l)));
-  assert.match(calls, /--add-sub-issue https:\/\/github.com\/org\/a\/issues\/1,https:\/\/github.com\/org\/b\/issues\/2/);
+  assert.match(calls, new RegExp(`--add-sub-issue ${url(1)},${url(1, 'org/b')},${url(2, 'org/b')}$`, 'm'));
 });
 
 test('an in-progress issue is grouped like any other, and never closed even as a duplicate', (t) => {
@@ -329,11 +329,46 @@ test('a group mostly in one open epic reuses it and links only its loose issues,
   assert.match(calls, new RegExp(`^issue comment ${url(4)} `, 'm'));
 });
 
-test('a group of epics gets no parent, as a group never holds groups', (t) => {
-  const epic = (n) => ({ number: n, title: `t${n}`, body: '', labels: [], subIssuesSummary: { total: 1 } });
+test('a group with no loose issue leaves the epic free for a later group, and only the newly linked issue is commented and noted', (t) => {
+  const under = (n) => ({ number: n, title: `t${n}`, body: '', labels: [], parent: { url: url(1) } });
+  const listed = [{ number: 1, title: 'Docs', body: '', labels: [], subIssuesSummary: { total: 4 } }, under(2), under(3), under(4), under(5), { number: 6, title: 't6', body: '', labels: [] }];
   const log = fakeTools(t, `  *--search*) echo '[]' ;;
   api*) echo org/a ;;
-  *--limit*) echo '${JSON.stringify([epic(1), epic(2)])}' ;;`, '## Duplicates\n## Hooks\nHooks.\n- org/a#1 e1: a\n- org/a#2 e2: b');
+  *--limit*) echo '${JSON.stringify(listed)}' ;;`, '## Duplicates\n## Children\n- org/a#2 t2: a\n- org/a#3 t3: b\n## Mixed\n- org/a#4 t4: c\n- org/a#5 t5: d\n- org/a#6 t6: e');
+  main({ ...repoEnv(), TRIAGE_MERGE: 'true' });
+  const calls = fs.readFileSync(log, 'utf8');
+  assert.match(calls, new RegExp(`^issue edit ${url(1)} --add-sub-issue ${url(6)}$`, 'm'));
+  assert.deepEqual(calls.match(/^issue comment \S+/gm), [`issue comment ${url(6)}`]);
+  const out = [];
+  t.mock.method(console, 'log', (m) => out.push(m));
+  main({ ...repoEnv(), TRIAGE_MERGE: 'true', TRIAGE_DRY_RUN: 'true' });
+  assert.match(out.join('\n'), /## Planned topic parents\n- Mixed: org\/a#6 -> https:\/\/github\.com\/org\/a\/issues\/1\n/);
+});
+
+test('a single loose issue joins the listed epic the model names, preferring the same title in its repo, and a name not listed is ignored', (t) => {
+  const epic = (n, title) => ({ number: n, title, body: '', labels: [], subIssuesSummary: { total: 2 } });
+  const loose = (n, extra = {}) => ({ number: n, title: `t${n}`, body: '', labels: [], ...extra });
+  const under = (n) => loose(n, { parent: { url: url(5) } });
+  const log = fakeTools(t, `  *--search*) echo '[]' ;;
+  api*) printf 'org/a\\norg/b\\n' ;;
+  *"-R org/a"*) echo '${JSON.stringify([epic(1, 'Docs'), epic(5, 'Other'), under(6), under(7), loose(8)])}' ;;
+  *"-R org/b"*) echo '${JSON.stringify([epic(1, 'Docs'), loose(2)])}' ;;`, '## Duplicates\n## Docs work\nEpic: org/a#1\n- org/b#2 t2: a\n## More\nEpic: org/a#8\n- org/a#6 t6: b\n- org/a#7 t7: c\n- org/a#8 t8: d');
+  main({ ...repoEnv(), TRIAGE_MERGE: 'true' });
+  const calls = fs.readFileSync(log, 'utf8');
+  assert.match(fs.readFileSync(path.join(path.dirname(log), 'pi.log'), 'utf8'), /^epic org\/a#1: Docs$/m);
+  assert.doesNotMatch(calls, /^issue create -R/m);
+  assert.deepEqual(calls.split('\n').filter((l) => l.includes('--add-sub-issue')), [
+    `issue edit ${url(1, 'org/b')} --add-sub-issue ${url(2, 'org/b')}`,
+    `issue edit ${url(5)} --add-sub-issue ${url(8)}`,
+  ]);
+});
+
+test('a group of epics or of only two loose issues gets no new parent', (t) => {
+  const epic = (n) => ({ number: n, title: `t${n}`, body: '', labels: [], subIssuesSummary: { total: 1 } });
+  const loose = (n) => ({ number: n, title: `t${n}`, body: '', labels: [] });
+  const log = fakeTools(t, `  *--search*) echo '[]' ;;
+  api*) echo org/a ;;
+  *--limit*) echo '${JSON.stringify([epic(1), epic(2), loose(3), loose(4)])}' ;;`, '## Duplicates\n## Hooks\nHooks.\n- org/a#1 e1: a\n- org/a#2 e2: b\n## Pair\n- org/a#3 t3: c\n- org/a#4 t4: d');
   main({ ...repoEnv(), TRIAGE_MERGE: 'true' });
   assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /^issue create -R|--add-sub-issue/m);
 });
@@ -347,6 +382,20 @@ const cleanupSetup = (t) => {
   api*) echo org/a ;;
   *--limit*) printf '%s\n' '${JSON.stringify(listed)}' ;;`, `## Duplicates\n## Gone\nGone.\n${ids([10, 11, 12])}\n## Kept\nKept.\n${ids([30, 31, 32])}`);
 };
+
+test('a topic of two loose issues gets no parent, and the warning names only issues left with no group and no open parent', (t) => {
+  const loose = (n, extra = {}) => ({ number: n, title: `t${n}`, body: '', labels: [], ...extra });
+  const listed = [loose(1), loose(2, { parent: { url: url(7, 'org/z') } }), loose(3, { subIssuesSummary: { total: 1 } }), loose(4), loose(5)];
+  fakeTools(t, `  *--search*) echo '[]' ;;
+  api*) echo org/a ;;
+  *"view ${url(7, 'org/z')}"*) echo '{"state":"OPEN"}' ;;
+  *--limit*) echo '${JSON.stringify(listed)}' ;;`, '## Duplicates\n## Hooks\n- org/a#4 t4: a\n- org/a#5 t5: b');
+  const out = [];
+  t.mock.method(console, 'log', (m) => out.push(String(m)));
+  t.mock.method(console, 'warn', (m) => out.push(String(m)));
+  main({ ...repoEnv(), TRIAGE_MERGE: 'true', TRIAGE_DRY_RUN: 'true', TRIAGE_SCORE_RULES: '' });
+  assert.deepEqual(out.filter((l) => l.startsWith('::warning::')), ['::warning::Issues with no group and no open parent: org/a#1']);
+});
 
 test('a bot-made topic parent with fewer than 2 open non-epic children is emptied and closed as not planned, and healthy parents stay', (t) => {
   const log = cleanupSetup(t);
@@ -388,14 +437,14 @@ test('a dry run lists the topic parents it would dissolve and writes nothing', (
 
 test('a new topic parent gets the Epic type in the same tidy pass, after the topics are written, and issues that have a type keep it', (t) => {
   const state = (n, type) => ({ number: n, id: `I${n}`, issueType: type && { name: type }, issueFieldValues: { nodes: [{ __typename: 'IssueFieldMultiSelectValue', field: { name: 'Priority flags' }, options: [{ name: 'x' }] }] } });
-  const listed = [1, 2].map((n) => ({ number: n, title: `t${n}`, body: '', labels: [] }));
+  const listed = [1, 2, 3].map((n) => ({ number: n, title: `t${n}`, body: '', labels: [] }));
   const log = fakeTools(t, `  *--search*) echo '[]' ;;
   *mutation*) ;;
   *issueFields*) echo '[{"name":"Priority flags","id":"F1","options":[{"name":"Breaks feature","id":"o1"}]},{"name":"Effort flags","id":"F2","options":[]},{"name":"Est lines","id":"F3"}]' ;;
-  *issueTypes*) echo '{"types":[{"name":"Epic","id":"TE"}],"issues":${JSON.stringify([state(1, 'Bug'), state(2, 'Bug'), { ...state(9, null), issueFieldValues: { nodes: [] } }])}}' ;;
+  *issueTypes*) echo '{"types":[{"name":"Epic","id":"TE"}],"issues":${JSON.stringify([state(1, 'Bug'), state(2, 'Bug'), state(3, 'Bug'), { ...state(9, null), issueFieldValues: { nodes: [] } }])}}' ;;
   "issue create"*) echo ${url(9)} ;;
   api*) echo org/a ;;
-  *--limit*) echo '${JSON.stringify(listed)}' ;;`, '## Duplicates\n## Hooks\nHooks.\n- org/a#1 t1: a\n- org/a#2 t2: b', '- org/a#9: type=Bug; flags=Breaks feature; effort=none; lines=50');
+  *--limit*) echo '${JSON.stringify(listed)}' ;;`, '## Duplicates\n## Hooks\nHooks.\n- org/a#1 t1: a\n- org/a#2 t2: b\n- org/a#3 t3: c', '- org/a#9: type=Bug; flags=Breaks feature; effort=none; lines=50');
   main({ ...repoEnv(), TRIAGE_MERGE: 'true' });
   const calls = fs.readFileSync(log, 'utf8').split('\n');
   const typed = calls.findIndex((c) => /updateIssue\(input: \{id: "I9", issueTypeId: "TE"\}\)/.test(c));
@@ -510,7 +559,7 @@ test('the topic pass keeps topics flat: no epic under a topic parent, one home p
     loose(1, { subIssuesSummary: { total: 3 } }), under(2, 1), under(3, 1), under(5, 1), loose(4), loose(6),
     botParent(30, 3), under(31, 30), under(32, 30), under(33, 30, { subIssuesSummary: { total: 1 } }),
     botParent(40, 1), under(41, 40),
-    loose(50, { parent: { url: url(7, 'org/z') } }), loose(51),
+    loose(50, { parent: { url: url(7, 'org/z') } }), loose(51), loose(52),
   ];
   const log = fakeTools(t, `  *"api graphql"*) echo '${IDS}' ;;
   *--search*) echo '[]' ;;
@@ -519,7 +568,7 @@ test('the topic pass keeps topics flat: no epic under a topic parent, one home p
   *"view ${url(1)}"*) echo '{"state":"OPEN"}' ;;
   *"view ${url(7, 'org/z')}"*) echo '{"state":"CLOSED"}' ;;
   *--limit*) printf '%s\n' '${JSON.stringify(listed)}' ;;`,
-  '## Duplicates\n## One\nOne.\n- org/a#1 e: a\n- org/a#2 t: b\n- org/a#6 t: c\n## Two\nTwo.\n- org/a#3 t: d\n- org/a#5 t: e\n- org/a#4 t: f\n## Three\nThree.\n- org/a#50 t: g\n- org/a#51 t: h\n## Rest\nRest.\n- org/a#30 p: i\n- org/a#31 t: j\n- org/a#32 t: k\n- org/a#33 e: l\n- org/a#40 p: m\n## Four\nFour.\n- org/a#6 t: n\n- org/a#51 t: o');
+  '## Duplicates\n## One\nOne.\n- org/a#1 e: a\n- org/a#2 t: b\n- org/a#6 t: c\n## Two\nTwo.\n- org/a#3 t: d\n- org/a#5 t: e\n- org/a#4 t: f\n## Three\nThree.\n- org/a#50 t: g\n- org/a#51 t: h\n- org/a#52 t: h\n## Rest\nRest.\n- org/a#30 p: i\n- org/a#31 t: j\n- org/a#32 t: k\n- org/a#33 e: l\n- org/a#40 p: m\n## Four\nFour.\n- org/a#6 t: n\n- org/a#51 t: o');
   main({ ...repoEnv(), TRIAGE_MERGE: 'true' });
   const calls = fs.readFileSync(log, 'utf8');
   // The model sees each issue's parent and open sub-issue count.
@@ -528,10 +577,10 @@ test('the topic pass keeps topics flat: no epic under a topic parent, one home p
   assert.match(sent, /\[parent #1\]/);
   const lines = (re) => calls.split('\n').filter((l) => re.test(l));
   // The shared home takes its loose issue once, and is not reused by the next group.
-  assert.deepEqual(lines(/--add-sub-issue/), [`issue edit ${url(1)} --add-sub-issue ${url(6)}`, `issue edit ${url(9)} --add-sub-issue ${url(50)},${url(51)}`]);
+  assert.deepEqual(lines(/--add-sub-issue/), [`issue edit ${url(1)} --add-sub-issue ${url(6)}`, `issue edit ${url(9)} --add-sub-issue ${url(50)},${url(51)},${url(52)}`]);
   // An issue under a closed parent counts as loose: the new topic parent is an Epic with success criteria and links to its children.
   assert.equal(lines(/^issue create -R/).length, 1);
-  assert.match(calls, /^issue create -R [\s\S]*## Issues\n\n- #50\n- #51\n\n## Success criteria\n\n- .+$/m);
+  assert.match(calls, /^issue create -R [\s\S]*## Issues\n\n- #50\n- #51\n- #52\n\n## Success criteria\n\n- .+$/m);
   assert.match(calls, /<!-- triage-topic -->\n\n## Issues/);
   assert.match(calls, /updateIssue\(input: \{id: "I9", issueTypeId: "TE"\}\)/);
   // The epic child leaves the healthy topic parent, which stays open. The thin parent loses its child and closes with Status Not planned.

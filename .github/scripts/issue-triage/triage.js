@@ -1,6 +1,6 @@
 // Daily issue triage: reads every open issue in every non-archived repo of the org, asks a free OpenRouter model through pi in print mode
-// to group them across repos, and edits one summary issue in the repo GH_REPO names. Run by .github/workflows/issue-triage.yml. Bot-authored issues are skipped. Only true duplicates are closed, as duplicates of the oldest. Each topic group stays open as sub-issues of one parent issue,
-// an existing epic that holds most of the group or a new issue added to org project 1. Each issue gets one comment the first time it joins a group.
+// to group them across repos, and edits one summary issue in the repo GH_REPO names. Run by .github/workflows/issue-triage.yml. Bot-authored issues are skipped. Only true duplicates are closed, as duplicates of the oldest. The issues of a topic group with no open parent become sub-issues of one parent issue:
+// an existing epic the model names from the list in its prompt or that holds most of the group, else, from 3 issues, a new issue added to org project 1. Each issue gets one comment the first time it joins a group.
 // An issue whose merged PRs the model says cover it gets one "maybe done" comment and stays open.
 // Env: GH_TOKEN (must reach every org repo), GH_REPO (the repo of the summary issue, which gh also reads), TRIAGE_ORG (default: owner of GH_REPO), OPENROUTER_API_KEY, TRIAGE_MODEL, TRIAGE_FALLBACK_MODEL (OpenRouter model ids),
 // CLAUDE_CODE_OAUTH_TOKEN (optional, from `claude setup-token`: when set, the Claude Code CLI is tried first and the OpenRouter models are the fallback).
@@ -16,7 +16,7 @@ const { tidyPrompt, plannedTidy, applyTidy, scoreTidied, tidyNote } = require('.
 const { splitPrompt, plannedSplit, applySplit, splitNote } = require('./changes/split.js');
 const { checkLines } = require('./lines.js');
 const { refOf, urlOf, hasComment } = require('./refs.js');
-const { TOPIC_MARKER, plannedTopics, applyTopics, plannedDissolves, applyDissolves, createdParents } = require('./changes/topics.js');
+const { TOPIC_MARKER, epicList, leftUngrouped, plannedTopics, applyTopics, plannedDissolves, applyDissolves, createdParents } = require('./changes/topics.js');
 const fs = require('node:fs');
 
 const SUMMARY_TITLE = 'Daily issue triage summary';
@@ -77,11 +77,13 @@ function summarize(issues, ask) {
   const batches = buildBatches(issues);
   const titles = new Map(issues.map((i) => [refOf(i), i.title]));
   const parts = batches.map((batch) => {
-    const out = ask(`Group these issues.\n\n${batch.map((i) => i.text).join('\n\n')}`).trim();
+    const text = batch.map((i) => i.text).join('\n\n');
+    const out = ask(`Group these issues.\n\n${text}${epicList(issues, BATCH_LIMIT - text.length)}`).trim();
     return checkLines(out, batch.map((i) => ({ ref: i.ref, title: titles.get(i.ref) })), 'Model output');
   });
   if (parts.length === 1) return parts[0];
-  const out = ask(`Merge these partial triage summaries into one grouped summary. Keep every issue line.\n\n${parts.join('\n\n')}`).trim();
+  const text = parts.join('\n\n');
+  const out = ask(`Merge these partial triage summaries into one grouped summary. Keep every issue line and Epic line.\n\n${text}${epicList(issues, BATCH_LIMIT - text.length)}`).trim();
   return checkLines(out, issues.map((i) => ({ ref: refOf(i), title: i.title })), 'Merged output');
 }
 
@@ -138,9 +140,10 @@ const REF = '((?:[\\w.-]+\\/[\\w.-]+)?#\\d+)';
 const DUPLICATE_LINE = new RegExp(`^\\s*[-*] ${REF} duplicate of ${REF}[^:]*:?\\s*(.*)$`, 'i');
 
 const ITEM_LINE = new RegExp(`^\\s*[-*] ${REF}`);
+const EPIC_LINE = /^[\s*_-]*Epic[*_]*:/i;
 const DONE_MARKER = '<!-- triage-maybe-done -->';
 
-// The duplicate pairs and the topic groups from the summary. A topic is a heading, its description lines, then its issue lines.
+// The duplicate pairs and the topic groups from the summary. A topic is a heading, its Epic line and description lines, then its issue lines.
 function parseSummary(summary) {
   const duplicates = [];
   const groups = [];
@@ -158,6 +161,8 @@ function parseSummary(summary) {
     } else if (item && group) {
       const at = line.lastIndexOf(': ');
       group.items.push({ ref: item[1], reason: at < 0 ? '' : line.slice(at + 2).trim() });
+    } else if (group && EPIC_LINE.test(line)) {
+      group.epic = line.match(new RegExp(REF))?.[1];
     } else if (group && !group.items.length && line.trim()) {
       group.description.push(line.trim());
     }
@@ -295,8 +300,8 @@ function main(env = process.env) {
         return [];
       }
     };
+    const parsed = parseSummary(summary);
     if (merge) {
-      const parsed = parseSummary(summary);
       const crossRepo = [];
       duplicates = plannedDuplicates(parsed.duplicates, issues, crossRepo);
       groupCrossRepo(parsed.groups, crossRepo);
@@ -313,6 +318,8 @@ function main(env = process.env) {
       if (requests + 3 <= MAX_REQUESTS) split = plannedSplit(issues, closed, (prompt) => askModel(model, prompt, env, { system: splitPrompt() }));
       if (dry) tidy = planTidy([]);
     }
+    const left = leftUngrouped(issues, parsed.groups, closed, gh, dissolves);
+    if (left.length) console.log(`::warning::Issues with no group and no open parent: ${left.map(refOf).join(', ')}`);
     if (!dry) {
       closeDuplicates(duplicates, issues);
       applyDissolves(dissolves, gh);
