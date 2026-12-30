@@ -30,6 +30,34 @@
           }
         }
       }
+    },
+    {
+      "includes": [
+        ".github/scripts/issue-triage/changes/split.js",
+        ".github/scripts/issue-triage/changes/tidy.js",
+        ".github/scripts/issue-triage/changes/topics.js",
+        ".github/scripts/issue-triage/triage.js",
+        ".github/scripts/issue-triage/model/usage.js"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveCognitiveComplexity": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        ".github/scripts/issue-triage/triage.js"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveLinesPerFunction": "off"
+          }
+        }
+      }
     }
   ],
   "files": {
